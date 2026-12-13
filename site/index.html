@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#04060f">
+<title>大師會客室</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=JetBrains+Mono:wght@400;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect x='8' y='14' width='48' height='30' rx='3' fill='none' stroke='%2300e5ff' stroke-width='5'/><path d='M14 50 L26 34 L36 40 L52 18' fill='none' stroke='%23ff3d6e' stroke-width='5'/></svg>">
+</head>
+<body>
+<div class="bg-grid"></div>
+<div class="bg-glow"></div>
+
+<header class="top">
+  <a class="brand" href="#/">
+    <span class="logo">◈</span>
+    <span class="brand-txt"><b>大師會客室</b><small>MASTERS' LOUNGE</small></span>
+  </a>
+  <div class="search">
+    <input id="q" type="search" placeholder="輸入股號或名稱，例：2330、聯電" autocomplete="off">
+    <div id="sug" class="sug"></div>
+  </div>
+  <nav class="nav">
+    <a href="#/" data-nav="home">戰情室</a>
+    <a href="#/cards" data-nav="cards">心法卡</a>
+    <a href="#/dojo" data-nav="dojo">紀律道場</a>
+  </nav>
+</header>
+
+<main id="app"><div class="loading"><span></span>連線大師中…</div></main>
+
+<footer class="foot">
+  <p>本站把朱家泓《活用技術分析寶典》、達文熙《100張圖學會箱子戰法》、張捷《從亮點產業挑高成長強勢股》書中公開的規則，用程式機械式套用在台股收盤資料上，僅供學習與自我紀律訓練，<b>不是投資建議</b>。要不要買、買多少，請自己決定。</p>
+  <p id="meta" class="mono"></p>
+</footer>
+
+<script src="chart.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
