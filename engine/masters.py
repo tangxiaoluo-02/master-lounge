@@ -94,33 +94,20 @@ def race_horse(bars, boxes, i):
     return res
 
 
-def analyze_stock(bars, ind, market=None, rel=None):
-    """回傳一檔股票的完整會診結果。market＝大盤分析；rel＝相對強弱（由 run.py 算好傳進來）"""
-    i = len(bars) - 1
+def zhu_core(bars, ind, pts5, i, market_light=None, t_prev=None, t_now=None):
+    """朱家泓：第 i 天收盤時的進場訊號、犯了哪些戒律、停損價。只用到第 i 天以前的資料（回測也用這個）"""
     b, pb = bars[i], bars[i - 1]
     c = b["c"]
-    ma5, ma10, ma20, ma60 = (ind[k][i] for k in ("ma5", "ma10", "ma20", "ma60"))
+    ma5, ma20 = ind["ma5"][i], ind["ma20"][i]
     K, Kp = ind["k"][i], ind["k"][i - 1]
-
-    pts5 = turning_points(bars, ind["ma5"])
-    pts10 = turning_points(bars, ind["ma10"])
-    t_now = trend_at(bars, pts5, i)
-    t_prev = trend_at(bars, pts5, i - 1)
-    t_mid = trend_at(bars, pts10, i)
-    boxes, breakouts, bstate = find_boxes(bars)
-
-    align3 = None not in (ma5, ma10, ma20) and ma5 > ma10 > ma20 and all(rising(ind[k], i) for k in ("ma5", "ma10", "ma20"))
-    align4 = align3 and ma60 is not None and ma20 > ma60 and rising(ind["ma60"], i)
-    bear3 = None not in (ma5, ma10, ma20) and ma5 < ma10 < ma20
-    ma_text = "4 線多頭排列" if align4 else "3 線多頭排列" if align3 else "空頭排列" if bear3 else "均線糾結或混亂"
-    stage, up_from_low = stage_of(bars, i)
-    ups = P.up_days(bars, i)
     vr = P.vol_ratio_prev(bars, i)
-    bull_pat = P.bullish_reversal(bars, i)
-    bear_pat = P.bearish_reversal(bars, i)
-
-    # ═════════ 朱家泓 ═════════
-    zhu = {"master": "朱家泓", "say": [], "violations": [], "signal": None, "plan": None}
+    ups = P.up_days(bars, i)
+    up_from_low = stage_of(bars, i)[1]
+    if t_prev is None:
+        t_prev = trend_at(bars, pts5, i - 1)
+    if t_now is None:
+        t_now = trend_at(bars, pts5, i)
+    zhu = {"signal": None, "violations": []}
     body_pct = (b["c"] - b["o"]) / pb["c"]
     k_ok = P.is_red(b) and body_pct >= 0.02 and c > pb["c"]
     v_ok = vr >= 1.3
@@ -161,7 +148,7 @@ def analyze_stock(bars, ind, market=None, rel=None):
         V.append(f"從近期低點已上漲約 {up_from_low}%（接近 1 倍），只適合短線、守 5 日線")
     if ind["bias20"][i] and ind["bias20"][i] > 15:
         V.append(f"股價離月線太遠（乖離 {r2(ind['bias20'][i])}%），等乖離修正再說")
-    if market and market["light"] in ("orange", "red"):
+    if market_light in ("orange", "red"):
         V.append("大盤在月線之下或空頭，做多的大前提不成立")
 
     if zhu["signal"]:
@@ -174,7 +161,43 @@ def analyze_stock(bars, ind, market=None, rel=None):
             stop, basis = b["l"], "守進場紅K的最低點"
         if (c - stop) / c > 0.10:
             stop, basis = c * 0.9, basis + "；但距離超過 10%，改用最大停損 10%（朱家泓：停損不超過 10%）"
-        zhu["plan"] = plan(c, round_tick(stop), basis)
+        zhu["stop"], zhu["basis"] = round_tick(stop), basis
+    zhu["body_pct"] = body_pct
+    return zhu
+
+
+def analyze_stock(bars, ind, market=None, rel=None):
+    """回傳一檔股票的完整會診結果。market＝大盤分析；rel＝相對強弱（由 run.py 算好傳進來）"""
+    i = len(bars) - 1
+    b, pb = bars[i], bars[i - 1]
+    c = b["c"]
+    ma5, ma10, ma20, ma60 = (ind[k][i] for k in ("ma5", "ma10", "ma20", "ma60"))
+    K, Kp = ind["k"][i], ind["k"][i - 1]
+
+    pts5 = turning_points(bars, ind["ma5"])
+    pts10 = turning_points(bars, ind["ma10"])
+    t_now = trend_at(bars, pts5, i)
+    t_prev = trend_at(bars, pts5, i - 1)
+    t_mid = trend_at(bars, pts10, i)
+    boxes, breakouts, bstate = find_boxes(bars)
+
+    align3 = None not in (ma5, ma10, ma20) and ma5 > ma10 > ma20 and all(rising(ind[k], i) for k in ("ma5", "ma10", "ma20"))
+    align4 = align3 and ma60 is not None and ma20 > ma60 and rising(ind["ma60"], i)
+    bear3 = None not in (ma5, ma10, ma20) and ma5 < ma10 < ma20
+    ma_text = "4 線多頭排列" if align4 else "3 線多頭排列" if align3 else "空頭排列" if bear3 else "均線糾結或混亂"
+    stage, up_from_low = stage_of(bars, i)
+    ups = P.up_days(bars, i)
+    vr = P.vol_ratio_prev(bars, i)
+    bull_pat = P.bullish_reversal(bars, i)
+    bear_pat = P.bearish_reversal(bars, i)
+
+    # ═════════ 朱家泓 ═════════
+    zc = zhu_core(bars, ind, pts5, i, market["light"] if market else None, t_prev, t_now)
+    zhu = {"master": "朱家泓", "say": [], "violations": zc["violations"], "signal": zc["signal"], "plan": None}
+    V, body_pct = zc["violations"], zc["body_pct"]
+    if zhu["signal"]:
+        c = b["c"]
+        zhu["plan"] = plan(c, zc["stop"], zc["basis"])
         zhu["plan"]["alt_stop_5pct"] = r2(round_tick(c * 0.95))
         zhu["plan"]["target"] = nearest_resistance(bars, pts10, boxes, i, c)
 

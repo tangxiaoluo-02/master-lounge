@@ -20,6 +20,8 @@ from datetime import datetime
 from data_sources import fetch_stock_list, fetch_history, TW
 from indicators import compute_all
 from masters import analyze_stock, analyze_market, r2
+from indicators import one_tick_below
+import backtest as BT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "site", "data")
@@ -57,6 +59,9 @@ def main():
     tw_ind = compute_all(tw_bars)
     market = analyze_market(tw_bars, tw_ind)
     print(f"大盤 {market['date']} {market['close']} 趨勢 {market['trend']} 燈號 {market['light']}", flush=True)
+    # 回測用：每一天收盤時的大盤燈號（只用當天以前的資料）
+    lights = {tw_bars[k]["d"]: analyze_market(tw_bars[:k + 1], tw_ind)["light"] for k in range(80, len(tw_bars))}
+    light_of = lights.get
 
     # 2. 股票清單
     stocks = fetch_stock_list()
@@ -112,7 +117,7 @@ def main():
             in_sec_rank[code] = (k, len(rows))
 
     # 5. 個股會診＋輸出
-    index, screen = [], []
+    index, screen, board, prep_da, prep_zhu, all_trades = [], [], [], [], [], []
     for code, (s, bars) in hist.items():
         ind = compute_all(bars)
         sm = sec_map.get(s["industry"], {})
@@ -126,6 +131,9 @@ def main():
         except Exception as e:
             print(f"  分析失敗 {code}: {e}", file=sys.stderr)
             continue
+        trades = BT.backtest_da(bars, a["_breakouts"], a["_boxes"], light_of) + BT.backtest_zhu(bars, ind, a["_pts5"], light_of)
+        for tr in trades:
+            all_trades.append(dict(BT.slim(tr), code=code, name=s["name"], light=tr["light"], hold=tr.get("hold")))
         off = max(0, len(bars) - KEEP_BARS)
         view = bars[off:]
         boxes = [{"s": bars[max(bx["start"], off)]["d"], "e": bars[bx["end"]]["d"], "top": bx["top"], "bot": bx["bot"],
@@ -135,15 +143,38 @@ def main():
         bos = [{"d": x["d"], "top": x["box_top"], "entry": x["entry"], "stop": x["stop"], "result": x["result"]}
                for x in a.pop("_breakouts") if x["i"] >= off]
         doc = {"code": code, "name": s["name"], "market": s["market"], "industry": s["industry"],
-               "bars": compact_bars(view), "boxes": boxes, "pivots": pts, "breakouts": bos, "analysis": a}
+               "bars": compact_bars(view), "boxes": boxes, "pivots": pts, "breakouts": bos, "analysis": a,
+               "trades": [BT.slim(tr) for tr in trades]}
         with open(os.path.join(OUT, "stocks", f"{code}.json"), "w", encoding="utf-8") as f:
             json.dump(doc, f, ensure_ascii=False, separators=(",", ":"))
 
         stale = bars[-1]["d"] != last_date
         index.append([code, s["name"], s["industry"], s["market"]])
         liquid = bars[-1]["v"] >= 1000 and bars[-1]["c"] >= 5      # 朱家泓：去除成交量少於 1000 張、股價低於 5 元
-        if stale or not liquid:
+        if stale:
             continue
+        Z, D = a["zhu"], a["da"]
+        best = D["plan"] or Z["plan"]
+        bx = D["box"]
+        board.append([code, s["name"], s["industry"], s["market"], a["close"], a["chg_pct"], rel["ret5"], rel["ret20"],
+                      a["vol"], a["vol_ratio"], a["trend"], Z["signal"], Z["verdict"], D["signal"], D["verdict"],
+                      D["race"]["pass"], a["zhang"].get("strength"), bx["pos_pct"] if bx else None,
+                      r2((bx["top"] / a["close"] - 1) * 100) if bx else None,
+                      best["risk_pct"] if best else None, best["loss_per_lot_with_cost"] if best else None, liquid])
+        if not liquid:
+            continue
+        # 準備名單：快突破的賽馬箱子（達文熙：好機會要先準備）
+        if bx and bx["status"] == "進行中" and D["race"]["pass"] and bx["top"] * 0.95 <= a["close"] <= bx["top"]:
+            stop = one_tick_below(bx["top"])
+            prep_da.append({"code": code, "name": s["name"], "industry": s["industry"], "close": a["close"],
+                            "chg_pct": a["chg_pct"], "top": bx["top"], "bot": bx["bot"], "height": bx["height_pct"],
+                            "to_top": r2((bx["top"] / a["close"] - 1) * 100), "stop_if": stop,
+                            "strength": a["zhang"].get("strength"), "sec_rank": rel.get("sec_rank"), "trend": a["trend"]})
+        # 朱家泓觀察：多頭架構還在，等回檔後再上漲
+        if Z["verdict"] == "觀察":
+            prep_zhu.append({"code": code, "name": s["name"], "industry": s["industry"], "close": a["close"],
+                             "chg_pct": a["chg_pct"], "ret20": rel["ret20"], "ma_text": a["ma_text"],
+                             "stage": a["stage"], "strength": a["zhang"].get("strength"), "sec_rank": rel.get("sec_rank")})
         zs, ds = a["zhu"]["signal"], a["da"]["signal"]
         if zs or ds:
             best = None
@@ -163,12 +194,26 @@ def main():
                          + (1 if (rel.get("sec_rank") or 99) <= 3 else 0),
             })
     screen.sort(key=lambda x: (-x["score"], -(x["vol_ratio"] or 0)))
+    prep_da.sort(key=lambda x: x["to_top"])
+    prep_zhu.sort(key=lambda x: -(x["ret20"] or 0))
+    cols = ["code", "name", "industry", "market", "close", "chg", "ret5", "ret20", "vol", "vr", "trend", "zsig", "zv",
+            "dsig", "dv", "race", "strength", "boxpos", "to_top", "risk", "loss", "liquid"]
+
+    # 回測彙總
+    bt = {"summary": BT.summarize(all_trades), "cost_pct": round(BT.COST * 100, 3),
+          "from": min((t["d"] for t in all_trades), default=None), "to": last_date,
+          "recent": sorted([t for t in all_trades if t["ok"]], key=lambda t: t["d"], reverse=True)[:60],
+          "holding": sorted([t for t in all_trades if t["ok"] and t["reason"] == "持有中"], key=lambda t: t["d"], reverse=True)}
+    for t in bt["recent"] + bt["holding"]:
+        t.pop("hold", None)
+    print("回測：" + "；".join(f"{x['name']} {x.get('closed')}筆 勝率{x.get('win_rate')}% 平均{x.get('avg_ret')}%" for x in bt["summary"]), flush=True)
     index.sort()
 
     meta = {"updated": datetime.now(TW).strftime("%Y-%m-%d %H:%M"), "trade_date": last_date,
             "n_stocks": len(index), "n_failed": len(failed), "seconds": int(time.time() - t0)}
     for name, obj in (("market", {"market": market, "sectors": sec_stats}), ("screen", screen),
-                      ("index", index), ("meta", meta)):
+                      ("index", index), ("meta", meta), ("board", {"cols": cols, "rows": board}),
+                      ("prep", {"da": prep_da, "zhu": prep_zhu}), ("backtest", bt)):
         with open(os.path.join(OUT, f"{name}.json"), "w", encoding="utf-8") as f:
             json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
     print(f"完成：{len(index)} 檔，篩選榜 {len(screen)} 檔，耗時 {meta['seconds']} 秒", flush=True)

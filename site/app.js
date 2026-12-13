@@ -8,6 +8,7 @@
   const sign = v => v > 0 ? "up" : v < 0 ? "down" : "";
   const pct = v => v === null || v === undefined ? "-" : (v > 0 ? "+" : "") + Number(v).toFixed(2) + "%";
 
+  const EXTRA = [];   // pages.js 註冊的其他頁面
   const cache = {};
   async function get(path) {
     if (!cache[path]) cache[path] = fetch(path, { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error(path + " " + r.status); return r.json(); });
@@ -33,6 +34,7 @@
     document.querySelectorAll("[data-nav]").forEach(a => a.classList.remove("on"));
     let m;
     if ((m = h.match(/^#\/s\/(\d{4})/))) return pageStock(m[1]);
+    for (const r of EXTRA) { const mm = h.match(r.re); if (mm) { nav(r.nav); return r.fn(...mm.slice(1).map(decodeURIComponent)); } }
     if (h.startsWith("#/cards")) { nav("cards"); return pageCards(); }
     if (h.startsWith("#/dojo")) { nav("dojo"); return pageDojo(); }
     nav("home"); pageHome();
@@ -129,7 +131,7 @@
       </section>
 
       <section class="panel span2">
-        <div class="ph"><h2>大師篩選榜</h2><span class="en">SCREENER</span><span class="r">今天出現進場訊號的股票（已排除成交量 &lt;1000 張、股價 &lt;5 元）</span></div>
+        <div class="ph"><h2>大師篩選榜</h2><span class="en">SCREENER</span><span class="r">今天出現進場訊號的股票（已排除成交量 &lt;1000 張、股價 &lt;5 元）｜<a href="#/screen">完整選股 →</a>｜<a href="#/backtest">這些訊號過去成績如何？</a></span></div>
         ${bad ? `<p class="say warn">⚠️ 大盤做多前提不成立：以下訊號<b>只供觀察</b>，朱老師的紀律是先等大盤站回月線。</p>` : ""}
         <div class="tabs" id="ftabs">
           <button class="tab on" data-f="all">全部 ${screen.length}</button>
@@ -274,6 +276,7 @@
       pick.querySelectorAll(".tab").forEach(t => t.classList.remove("on")); b.classList.add("on"); renderPlan(+b.dataset.k);
     });
     window.scrollTo(0, 0);
+    if (window.ML.onStock) window.ML.onStock(doc, chart);
   }
 
   function masterBox(cls, ch, name, sub, m, lines) {
@@ -322,5 +325,10 @@
     </section>`;
   }
 
+  window.ML = {
+    $, esc, num, sign, pct, get, app,
+    route: (re, fn, navKey) => EXTRA.push({ re, fn, nav: navKey }),
+    cards: () => CARDS, dayPick, cardsOf, onStock: null,
+  };
   boot();
 })();

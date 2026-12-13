@@ -36,7 +36,8 @@
   class KChart {
     constructor(el, opts = {}) {
       this.el = el; this.opts = opts;
-      this.show = { ma: true, boll: false, box: true, piv: true, plan: true, sub: "KD" };
+      this.show = { ma: true, boll: false, box: true, piv: true, plan: true, trades: false, sub: "KD" };
+      this.trades = [];
       this.canvas = document.createElement("canvas"); this.canvas.className = "kc-canvas";
       this.tip = document.createElement("div"); this.tip.className = "kc-tip";
       el.innerHTML = ""; el.appendChild(this.canvas); el.appendChild(this.tip);
@@ -69,6 +70,7 @@
     }
 
     setPlan(plan) { this.plan = plan; this.draw(); }
+    setTrades(tr) { this.trades = tr || []; this.draw(); }
     toggle(key, val) { this.show[key] = val; this.draw(); }
 
     resize() {
@@ -163,6 +165,29 @@
         const ok = b.result.startsWith("突破成立") || b.result.startsWith("待");
         g.fillStyle = ok ? "#ffd60a" : "rgba(255,214,10,0.4)";
         g.beginPath(); g.moveTo(x, y - 8); g.lineTo(x - 5, y); g.lineTo(x + 5, y); g.closePath(); g.fill();
+      }
+      // 回測買賣點
+      if (this.show.trades) {
+        g.font = "bold 10px sans-serif"; g.textAlign = "center";
+        for (const t of this.trades) {
+          const bi = this.idx[t.d], si = t.exit_d ? this.idx[t.exit_d] : undefined;
+          const col = t.ret > 0 ? "#ff3d6e" : "#19e6a0";
+          if (bi !== undefined && bi >= s && bi < e) {
+            const x = X(bi), y = Y(this.l[bi]) + 16;
+            g.fillStyle = t.s === "da" ? "#00e5ff" : "#ffd166"; g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill();
+            g.fillStyle = "#050814"; g.fillText("買", x, y + 4);
+          }
+          if (si !== undefined && si >= s && si < e) {
+            const x = X(si), y = Y(this.h[si]) - 16;
+            g.fillStyle = col; g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill();
+            g.fillStyle = "#050814"; g.fillText("賣", x, y + 4);
+          }
+          if (bi !== undefined && si !== undefined && Math.max(bi, s) < Math.min(si, e - 1)) {
+            g.save(); g.strokeStyle = col; g.globalAlpha = 0.5; g.setLineDash([2, 3]); g.beginPath();
+            g.moveTo(X(Math.max(bi, s)), Y(t.entry)); g.lineTo(X(Math.min(si, e - 1)), Y(t.exit)); g.stroke(); g.restore();
+          }
+        }
+        g.textAlign = "left";
       }
       // 進場 / 停損 / 目標
       if (this.show.plan && this.plan) {

@@ -1,0 +1,311 @@
+/* 大師會客室：第 3 階段頁面（族群、選股、回測、個股過去訊號成績） */
+(function () {
+  "use strict";
+  const { $, esc, num, sign, pct, get, app } = window.ML;
+  const loading = t => { app.innerHTML = `<div class="loading"><span></span>${t}</div>`; };
+  const pc = v => v === null || v === undefined ? "-" : `<span class="${sign(v)}">${pct(v)}</span>`;
+  const STR = { "強勢": `<span class="bd ok">強勢</span>`, "弱勢": `<span class="bd no" style="color:#19e6a0">弱勢</span>`, "中性": `<span class="bd no">中性</span>` };
+  const strength = v => STR[v] || "-";
+  const verdictBadge = (sig, v) => !sig ? `<span class="dim">-</span>`
+    : `<span class="bd ${v === "可進場" ? "ok" : "mid"}" title="${esc(v)}">${esc(sig)}</span>`;
+  const stockLink = (code, name) => `<a href="#/s/${code}"><span class="mono">${code}</span> ${esc(name)}</a>`;
+
+  async function loadBoard() {
+    const b = await get("data/board.json");
+    if (!b._objs) b._objs = b.rows.map(r => Object.fromEntries(b.cols.map((c, k) => [c, r[k]])));
+    return b._objs;
+  }
+
+  // ── 通用表格：點表頭排序、顯示更多 ──
+  function table(el, cols, rows, opt = {}) {
+    let sortK = opt.sort, dir = opt.dir || -1, limit = opt.limit || 100;
+    const draw = () => {
+      const col = cols.find(c => c.k === sortK);
+      const val = r => col && col.v ? col.v(r) : r[sortK];
+      const data = sortK ? [...rows].sort((a, b) => {
+        const x = val(a), y = val(b);
+        if (x === y) return 0; if (x === null || x === undefined) return 1; if (y === null || y === undefined) return -1;
+        return (x > y ? 1 : -1) * dir;
+      }) : rows;
+      el.innerHTML = `<div class="tbl"><table><thead><tr>${cols.map(c =>
+        `<th data-k="${c.k}" class="${c.num ? "n" : ""} ${c.k === sortK ? "on" : ""}">${c.label}${c.k === sortK ? (dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead>
+        <tbody>${data.slice(0, limit).map(r => `<tr>${cols.map(c => `<td class="${c.num ? "n" : ""}">${c.f ? c.f(r[c.k], r) : esc(r[c.k] ?? "-")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+        ${data.length > limit ? `<button class="tab more">顯示更多（還有 ${data.length - limit} 檔）</button>` : ""}
+        ${!data.length ? `<div class="empty">${opt.empty || "沒有符合的股票"}</div>` : ""}`;
+      el.querySelectorAll("th").forEach(th => th.addEventListener("click", () => {
+        const k = th.dataset.k; if (k === sortK) dir = -dir; else { sortK = k; dir = cols.find(c => c.k === k).num ? -1 : 1; } draw();
+      }));
+      const m = el.querySelector(".more"); if (m) m.addEventListener("click", () => { limit += 200; draw(); });
+    };
+    draw();
+  }
+
+  // ═════════════ 族群總覽 ═════════════
+  async function pageSectors() {
+    loading("整理族群資料中…");
+    const [mk, board] = await Promise.all([get("data/market.json"), loadBoard()]);
+    const S = mk.sectors, M = mk.market;
+    const leaders = name => board.filter(r => r.industry === name && r.liquid).sort((a, b) => b.ret20 - a.ret20).slice(0, 3);
+    app.innerHTML = `
+      <section class="panel">
+        <div class="ph"><h2>族群強弱總覽</h2><span class="en">SECTORS</span><span class="r">大盤近 20 日 ${pct(M.ret20)}</span></div>
+        <p class="say">🧭 朱家泓：先挑「比大盤強」的前 3 名族群，再挑族群裡最強的 1～3 檔。張捷：族群一起動才是真的「亮點產業」。<br>
+          <small class="dim">族群漲跌＝族群內每檔股票等權平均；「上漲比例」＝近 5 日上漲的股票占幾成（越高代表越多股票一起漲）。點族群看成員。</small></p>
+        <div class="cands" style="grid-template-columns:repeat(auto-fill,minmax(250px,1fr))">${S.slice(0, 3).map((s, k) => `
+          <a class="cand" href="#/sector/${encodeURIComponent(s.industry)}">
+            <div class="hd"><span class="code">No.${k + 1}</span><span class="nm">${esc(s.industry)}</span><span class="px ${sign(s.ret20)}">${pct(s.ret20)}</span></div>
+            <div class="ind">${s.n} 檔｜5 日 ${pct(s.ret5)}｜上漲比例 ${s.up_ratio}%｜${s.vs_mkt}</div>
+            <div class="badges">${leaders(s.industry).map(r => `<span class="bd ok">${r.code} ${esc(r.name)} ${pct(r.ret20)}</span>`).join("")}</div>
+          </a>`).join("")}</div>
+        <div id="sectbl" style="margin-top:16px"></div>
+      </section>`;
+    table($("#sectbl"), [
+      { k: "rank", label: "排名", num: true },
+      { k: "industry", label: "族群", f: v => `<a href="#/sector/${encodeURIComponent(v)}">${esc(v)}</a>` },
+      { k: "n", label: "檔數", num: true },
+      { k: "ret5", label: "5 日", num: true, f: pc },
+      { k: "ret20", label: "20 日", num: true, f: pc },
+      { k: "up_ratio", label: "上漲比例", num: true, f: v => `<span class="meter"><i style="width:${v}%"></i></span>${v}%` },
+      { k: "vs_mkt", label: "對大盤", f: v => v === "強於大盤" ? `<span class="bd ok">強於大盤</span>` : `<span class="dim">弱於大盤</span>` },
+    ], S, { sort: "rank", dir: 1, limit: 99 });
+  }
+
+  // ═════════════ 單一族群 ═════════════
+  async function pageSector(name) {
+    loading("讀取族群成員…");
+    const [mk, board] = await Promise.all([get("data/market.json"), loadBoard()]);
+    const s = mk.sectors.find(x => x.industry === name);
+    const rows = board.filter(r => r.industry === name);
+    const lead = rows.filter(r => r.liquid).sort((a, b) => b.ret20 - a.ret20).slice(0, 3);
+    app.innerHTML = `
+      <div class="sthead"><h1>${esc(name)}</h1><span class="tagl">${rows.length} 檔</span>
+        ${s ? `<span class="tagl">族群排名 ${s.rank}/${mk.sectors.length}</span><span class="tagl">${s.vs_mkt}</span>
+        <span class="px ${sign(s.ret20)}" style="font-size:22px">近 20 日 ${pct(s.ret20)}</span>` : ""}</div>
+      <section class="panel">
+        <div class="ph"><h2>族群領頭羊</h2><span class="en">LEADERS</span><span class="r">近 20 日最強、且成交量夠的前 3 名</span></div>
+        <div class="cands">${lead.map(r => `<a class="cand" href="#/s/${r.code}">
+          <div class="hd"><span class="code">${r.code}</span><span class="nm">${esc(r.name)}</span><span class="px ${sign(r.chg)}">${num(r.close)} ${pct(r.chg)}</span></div>
+          <div class="ind">20 日 ${pct(r.ret20)}｜趨勢 ${esc(r.trend)}｜${esc(r.strength || "")}</div>
+          <div class="badges">${verdictBadge(r.zsig, r.zv)}${verdictBadge(r.dsig, r.dv)}${r.race ? `<span class="bd ok">賽馬</span>` : ""}</div></a>`).join("") || `<div class="empty">成交量足夠的股票不多</div>`}</div>
+        <p class="mini">張捷：同族群一起漲，才是有基本面撐腰的「亮點產業」；只有一檔孤軍上漲，要小心是單一消息。</p>
+      </section>
+      <section class="panel" style="margin-top:18px">
+        <div class="ph"><h2>全部成員</h2><span class="en">MEMBERS</span><span class="r">點表頭可排序</span></div>
+        <div id="mtbl"></div>
+      </section>`;
+    table($("#mtbl"), boardCols(["code", "close", "chg", "ret5", "ret20", "vol", "trend", "strength", "zsig", "dsig"]), rows, { sort: "ret20", limit: 300 });
+  }
+
+  // 全市場表格的欄位定義
+  const BCOL = {
+    code: { k: "code", label: "股票", f: (v, r) => stockLink(v, r.name) },
+    industry: { k: "industry", label: "族群", f: v => `<a href="#/sector/${encodeURIComponent(v)}" class="dim">${esc(v)}</a>` },
+    close: { k: "close", label: "收盤", num: true, f: v => num(v) },
+    chg: { k: "chg", label: "漲跌", num: true, f: pc },
+    ret5: { k: "ret5", label: "5 日", num: true, f: pc },
+    ret20: { k: "ret20", label: "20 日", num: true, f: pc },
+    vol: { k: "vol", label: "量(張)", num: true, f: v => (v ?? 0).toLocaleString() },
+    vr: { k: "vr", label: "量比", num: true, f: v => num(v, 1) },
+    trend: { k: "trend", label: "趨勢", f: v => `<span class="${v === "多頭" ? "up" : v === "空頭" ? "down" : "dim"}">${esc(v)}</span>` },
+    strength: { k: "strength", label: "強弱", f: strength },
+    zsig: { k: "zsig", label: "朱家泓", f: (v, r) => verdictBadge(v, r.zv), v: r => r.zsig ? (r.zv === "可進場" ? 2 : 1) : 0 },
+    dsig: { k: "dsig", label: "達文熙", f: (v, r) => verdictBadge(v, r.dv) + (r.race ? ` <span class="bd ok">賽馬</span>` : ""), v: r => (r.dsig ? 2 : 0) + (r.race ? 1 : 0) },
+    risk: { k: "risk", label: "停損幅度", num: true, f: v => v ? `-${v}%` : "-" },
+    loss: { k: "loss", label: "1張約賠", num: true, f: v => v ? `<span class="up">${v.toLocaleString()}</span>` : "-" },
+  };
+  const boardCols = ks => ks.map(k => BCOL[k]);
+
+  // ═════════════ 選股 ═════════════
+  async function pageScreen(tab) {
+    tab = tab || "signal";
+    loading("載入全市場資料…");
+    const [board, prep, mk] = await Promise.all([loadBoard(), get("data/prep.json"), get("data/market.json")]);
+    const mkOf = Object.fromEntries(board.map(r => [r.code, r.market]));
+    const inds = [...new Set(board.map(r => r.industry))].sort();
+    const T = {
+      signal: ["今日訊號", "今天出現進場訊號的股票。綠色＝大師說可進場；黃色＝有訊號但犯戒律或不符選股條件。"],
+      prep: ["準備突破", "達文熙：好機會要先準備。這些股票符合賽馬選股法，股價在箱子上緣 5% 以內，還沒突破。等收盤紅K突破箱頂再說，不要提前買。"],
+      zhu: ["多頭觀察", "朱家泓：多頭架構還在（頭頭高、底底高、均線多頭排列），等「回檔不破前低，再出現帶量紅K站上 5 日線」的位置。"],
+      all: ["全部股票", "全市場今天有交易的股票，可以自由排序和篩選。"],
+    };
+    const bad = ["orange", "red"].includes(mk.market.light);
+    app.innerHTML = `
+      <section class="panel">
+        <div class="ph"><h2>大師選股</h2><span class="en">SCREENER</span></div>
+        <div class="tabs" id="stabs">${Object.entries(T).map(([k, v]) => `<a class="tab ${k === tab ? "on" : ""}" href="#/screen/${k}">${v[0]}</a>`).join("")}</div>
+        <p class="say ${bad && tab !== "all" ? "warn" : ""}">${T[tab][1]}${bad && tab !== "all" ? "<br>⚠️ 目前大盤亮橘／紅燈，回測顯示這種時候進場的平均成績明顯變差，名單只供觀察。" : ""}</p>
+        <div class="filters">
+          <select id="fm"><option value="">上市＋上櫃</option><option value="TW">只看上市</option><option value="TWO">只看上櫃</option></select>
+          <select id="fi"><option value="">全部族群</option>${inds.map(i => `<option>${esc(i)}</option>`).join("")}</select>
+          <label><input type="checkbox" id="fl" checked> 量 ≥1000 張、股價 ≥5 元</label>
+          <input id="fq" type="search" placeholder="名稱或代號">
+          <span class="dim" id="fn"></span>
+        </div>
+        <div id="stbl"></div>
+      </section>`;
+    let rows, cols, opt;
+    if (tab === "prep") {
+      rows = prep.da.map(r => ({ ...r, market: mkOf[r.code], liquid: true }));
+      cols = [BCOL.code, BCOL.industry, BCOL.close, BCOL.chg,
+        { k: "top", label: "箱頂", num: true, f: v => num(v) }, { k: "bot", label: "箱底", num: true, f: v => num(v) },
+        { k: "height", label: "箱高", num: true, f: v => v + "%" },
+        { k: "to_top", label: "距箱頂", num: true, f: v => `<b>${v}%</b>` },
+        { k: "stop_if", label: "突破後停損", num: true, f: v => `<span class="up">${num(v)}</span>` },
+        BCOL.strength, { k: "sec_rank", label: "族群排名", num: true }];
+      opt = { sort: "to_top", dir: 1, empty: "今天沒有符合條件的股票。<br>大盤走弱時，賽馬名單會變少，這是正常的：大師說沒有好球就不揮棒。" };
+    } else if (tab === "zhu") {
+      rows = prep.zhu.map(r => ({ ...r, market: mkOf[r.code], liquid: true }));
+      cols = [BCOL.code, BCOL.industry, BCOL.close, BCOL.chg, BCOL.ret20,
+        { k: "ma_text", label: "均線" }, { k: "stage", label: "位置" }, BCOL.strength, { k: "sec_rank", label: "族群排名", num: true }];
+      opt = { sort: "ret20" };
+    } else if (tab === "signal") {
+      rows = board.filter(r => r.zsig || r.dsig);
+      cols = boardCols(["code", "industry", "close", "chg", "vr", "zsig", "dsig", "strength", "risk", "loss"]);
+      opt = { sort: "zsig" };
+    } else {
+      rows = board;
+      cols = boardCols(["code", "industry", "close", "chg", "ret5", "ret20", "vol", "trend", "strength", "zsig", "dsig"]);
+      opt = { sort: "ret20" };
+    }
+    const apply = () => {
+      const m = $("#fm").value, ind = $("#fi").value, liq = $("#fl").checked, q = $("#fq").value.trim();
+      const r = rows.filter(x => (!m || x.market === m) && (!ind || x.industry === ind) && (!liq || x.liquid)
+        && (!q || x.code.startsWith(q) || (x.name || "").includes(q)));
+      $("#fn").textContent = `共 ${r.length} 檔`;
+      table($("#stbl"), cols, r, opt);
+    };
+    ["fm", "fi", "fl"].forEach(id => $("#" + id).addEventListener("change", apply));
+    $("#fq").addEventListener("input", apply);
+    apply();
+  }
+
+  // ═════════════ 回測 ═════════════
+  async function pageBacktest() {
+    loading("翻閱過去兩年的交易紀錄…");
+    const B = await get("data/backtest.json");
+    const S = Object.fromEntries(B.summary.map(s => [s.key, s]));
+    const total = B.summary[0].n + B.summary[2].n;
+    const card = s => {
+      const mx = Math.max(...s.hist.map(h => h[1]), 1);
+      return `<div class="panel bt">
+        <div class="ph"><h2 style="font-size:15px">${esc(s.name)}</h2></div>
+        <div class="kpis">
+          <div><small>交易筆數</small><b>${s.closed.toLocaleString()}</b></div>
+          <div><small>勝率</small><b>${s.win_rate}%</b></div>
+          <div><small>平均每筆</small><b class="${sign(s.avg_ret)}">${pct(s.avg_ret)}</b></div>
+          <div><small>賺的時候平均</small><b class="up">${pct(s.avg_win)}</b></div>
+          <div><small>賠的時候平均</small><b class="down">${pct(s.avg_loss)}</b></div>
+          <div><small>獲利因子</small><b>${s.profit_factor ?? "-"}</b></div>
+        </div>
+        <div class="histo">${s.hist.map(([l, c]) => `<div class="hb" title="${l}：${c} 筆"><i style="height:${c / mx * 100}%" class="${l.startsWith("-") || l.startsWith("<") ? "neg" : "pos"}"></i><span>${l.replace("～", "<br>")}</span></div>`).join("")}</div>
+        <p class="mini">持有天數中位數 ${s.median_days} 天｜出場原因：${s.reasons.map(([r, c]) => `${esc(r)} ${c}`).join("、")}</p>
+      </div>`;
+    };
+    const cmp = (title, a, b, la, lb) => `<div class="vs"><div class="vs-t">${title}</div>
+      <div class="vs-row"><span>${la}</span><b class="${sign(a)}">${pct(a)}</b></div>
+      <div class="vs-row"><span>${lb}</span><b class="${sign(b)}">${pct(b)}</b></div></div>`;
+    const ns = S.zhu_all.no_stop || {}, nd = S.da_ok.no_stop || {};
+    app.innerHTML = `
+      <section class="panel">
+        <div class="ph"><h2>訊號回測</h2><span class="en">BACKTEST</span><span class="r mono">${B.from} ～ ${B.to}</span></div>
+        <p class="say">📜 把過去 2 年、全部上市櫃股票，每一次出現的大師訊號，<b>照書中的停損、停利規則機械式操作</b>，總共 ${total.toLocaleString()} 筆交易。
+          每一天只用當天收盤以前看得到的資料判斷，報酬已扣手續費和證交稅（來回 ${B.cost_pct}%）。</p>
+      </section>
+
+      <div class="grid g-home" style="margin-top:18px">
+        <section class="panel">
+          <div class="ph"><h2>發現 1：大盤前提真的重要</h2><span class="en">MARKET FIRST</span></div>
+          ${cmp("達文熙・箱頂突破（全部）", S.da_all.by_market.good.avg_ret, S.da_all.by_market.bad.avg_ret, "大盤綠／黃燈時進場", "大盤橘／紅燈時進場")}
+          ${cmp("朱家泓・進場訊號（全部）", S.zhu_all.by_market.good.avg_ret, S.zhu_all.by_market.bad.avg_ret, "大盤綠／黃燈時進場", "大盤橘／紅燈時進場")}
+          <p class="mini">同樣的訊號，大盤不好時進場，平均每筆成績明顯變差。這就是朱家泓說的「做多的大前提」。</p>
+        </section>
+        <section class="panel">
+          <div class="ph"><h2>發現 2：選股條件會過濾掉爛訊號</h2><span class="en">FILTERS WORK</span></div>
+          ${cmp("達文熙・箱頂突破", S.da_all.avg_ret, S.da_ok.avg_ret, "所有突破都買", "只買符合賽馬選股法的")}
+          ${cmp("朱家泓・進場訊號", S.zhu_all.avg_ret, S.zhu_ok.avg_ret, "所有訊號都買", "只買戒律全過的")}
+          <p class="mini">平均每筆報酬。大師們的選股條件和戒律，不是囉嗦，是幫你把一半的爛球擋掉。</p>
+        </section>
+        <section class="panel">
+          <div class="ph"><h2>發現 3：勝率低也能賺，前提是讓獲利奔跑</h2><span class="en">LET WINNERS RUN</span></div>
+          <div class="kpis">
+            <div><small>箱子＋賽馬 勝率</small><b>${S.da_ok.win_rate}%</b></div>
+            <div><small>賺的時候平均賺</small><b class="up">${pct(S.da_ok.avg_win)}</b></div>
+            <div><small>賠的時候平均賠</small><b class="down">${pct(S.da_ok.avg_loss)}</b></div>
+          </div>
+          <p class="say">最賺的前 10% 交易，貢獻了全部獲利的 <b>${S.da_ok.top10_share}%</b>（朱家泓訊號是 ${S.zhu_ok.top10_share}%）。<br>
+            意思是：大部分交易都是小賠出場，少數幾筆大賺撐起整體成績。如果賺 5% 就急著跑，等於把這幾筆大魚放走了。</p>
+        </section>
+        <section class="panel">
+          <div class="ph"><h2>發現 4：「不賣就不算賠」的真相</h2><span class="en">THE COST OF HOPE</span></div>
+          <p class="say warn">被停損的交易裡，如果當時<b>捨不得賣、繼續抱 60 天</b>：<br>
+            📉 朱家泓訊號：有 <b>${ns.pct_worse15}%</b> 的股票，後來曾經跌到比買進價還低 15% 以上（平均最慘時 ${pct(ns.avg_worst)}）<br>
+            📉 箱子＋賽馬：有 <b>${nd.pct_worse15}%</b> 曾經跌超過 15%（平均最慘時 ${pct(nd.avg_worst)}）<br>
+            只有大約 ${ns.pct_recover}% 在 60 天後回到買進價以上。</p>
+          <p class="mini">停損時平均賠 ${pct(ns.avg_stop_ret)}；不停損的話，中途平均要先忍受 ${pct(ns.avg_worst)} 的帳面虧損，而且錢被卡住 60 天，不能拿去買更強的股票（機會成本）。</p>
+        </section>
+      </div>
+
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-top:18px">${B.summary.map(card).join("")}</div>
+
+      <section class="panel" style="margin-top:18px">
+        <div class="ph"><h2>最近的「可進場」訊號紀錄</h2><span class="en">RECENT TRADES</span><span class="r">只列符合賽馬／戒律全過的</span></div>
+        <div id="rtbl"></div>
+      </section>
+
+      <section class="panel" style="margin-top:18px">
+        <div class="ph"><h2>回測怎麼做的？有什麼限制？</h2><span class="en">METHOD</span></div>
+        <ul class="method">
+          <li><b>達文熙・箱頂突破</b>：收紅K突破箱頂 → 隔天買進（隔天開盤在箱頂上用開盤價；開低但盤中站回就用箱頂價；整天站不回去就不買）。停損＝箱頂往下一檔；每當新的箱底確立，停損上移到「新箱底往下一檔」。</li>
+          <li><b>朱家泓・進場訊號</b>：盤整的突破／回後買上漲／突破前高續攻，當天收盤買。出場依「短線獲利方程式」：收盤跌破停損、出現頭頭低、獲利 10% 後跌破 5 日線、獲利 20% 後高檔轉弱 K 線。</li>
+          <li>一律以<b>收盤價</b>判斷出場；同一檔股票同一個方法，手上有部位時不重複進場；只算成交量 ≥1000 張、股價 ≥5 元的訊號。</li>
+          <li>⚠️ 限制：沒算滑價；只包含目前還在交易的股票（已下市的不在裡面，成績會稍微偏樂觀）；股價用還原權值；只有 2 年資料，而且包含一段大漲和一段大跌，換成別的年份結果可能不同。</li>
+          <li>⚠️ 回測是「照規則機械式操作」的成績，不代表未來，也不是投資建議。它最大的用處是：讓你用數字相信紀律。</li>
+        </ul>
+      </section>`;
+    table($("#rtbl"), [
+      { k: "code", label: "股票", f: (v, r) => stockLink(v, r.name) },
+      { k: "s", label: "方法", f: (v, r) => v === "da" ? "箱頂突破" : esc(r.sig || "朱家泓") },
+      { k: "d", label: "買進日", f: v => `<span class="mono">${v}</span>` },
+      { k: "entry", label: "買價", num: true, f: v => num(v) },
+      { k: "stop0", label: "停損", num: true, f: v => num(v) },
+      { k: "exit_d", label: "賣出日", f: v => v ? `<span class="mono">${v}</span>` : `<span class="bd mid">持有中</span>` },
+      { k: "ret", label: "報酬", num: true, f: pc },
+      { k: "reason", label: "出場原因" },
+    ], B.recent, { sort: "d", dir: -1, limit: 30 });
+  }
+
+  // ═════════════ 個股頁：過去訊號成績 ═════════════
+  window.ML.onStock = (doc, chart) => {
+    const T = (doc.trades || []).slice().reverse();
+    chart.setTrades(doc.trades || []);
+    const tools = $("#tools .gap");
+    if (tools) {
+      const b = document.createElement("button"); b.className = "tg"; b.dataset.k = "trades"; b.textContent = "回測買賣點";
+      tools.before(b);
+    }
+    const grid = document.querySelector(".g-stock"); if (!grid) return;
+    const sum = s => { const x = T.filter(t => t.s === s && t.exit_d); const w = x.filter(t => t.ret > 0);
+      return x.length ? `${x.length} 筆、賺 ${w.length} 筆、平均 ${pct(x.reduce((a, t) => a + t.ret, 0) / x.length)}` : "沒有訊號"; };
+    const sec = document.createElement("section"); sec.className = "panel span2";
+    sec.innerHTML = `<div class="ph"><h2>這檔過去的訊號成績</h2><span class="en">TRACK RECORD</span><span class="r">照書中規則機械式操作，近 2 年</span></div>
+      <p class="mini" style="margin-top:0">📦 箱頂突破：${sum("da")}　｜　📈 朱家泓訊號：${sum("zhu")}　｜　圖上按「回測買賣點」可看位置</p>
+      <div id="ttbl"></div>`;
+    grid.appendChild(sec);
+    table($("#ttbl"), [
+      { k: "s", label: "方法", f: (v, r) => (v === "da" ? "箱頂突破" : esc(r.sig || "朱家泓")) + (r.ok ? ` <span class="bd ok">可進場</span>` : "") },
+      { k: "d", label: "買進日", f: v => `<span class="mono">${v}</span>` },
+      { k: "entry", label: "買價", num: true, f: v => num(v) },
+      { k: "stop0", label: "停損", num: true, f: v => num(v) },
+      { k: "exit_d", label: "賣出日", f: v => v ? `<span class="mono">${v}</span>` : `<span class="bd mid">持有中</span>` },
+      { k: "exit", label: "賣價", num: true, f: v => num(v) },
+      { k: "ret", label: "報酬", num: true, f: pc },
+      { k: "days", label: "天數", num: true },
+      { k: "reason", label: "出場原因" },
+    ], T, { sort: "d", dir: -1, limit: 20, empty: "近 2 年沒有出現大師訊號" });
+  };
+
+  window.ML.route(/^#\/sectors/, pageSectors, "sectors");
+  window.ML.route(/^#\/sector\/(.+)$/, pageSector, "sectors");
+  window.ML.route(/^#\/screen(?:\/(\w+))?/, pageScreen, "screen");
+  window.ML.route(/^#\/backtest/, pageBacktest, "backtest");
+})();

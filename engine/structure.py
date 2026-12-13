@@ -98,7 +98,7 @@ def find_boxes(bars, merge_gap=10, max_merge_height=0.35, max_box_height=0.40):
         while s - 1 >= 0 and top_i - (s - 1) <= 30 and _bb(bars[s - 1]) >= bot_v and _bt(bars[s - 1]) <= top_v:
             s -= 1
         box = {"top": top_v, "bot": bot_v, "start": s, "end": i, "top_i": top_i, "bot_i": bot_i,
-               "parts": 1, "status": "進行中", "kind": "箱子"}
+               "parts": 1, "status": "進行中", "kind": "箱子", "made": i, "bot0": bot_v}
         if boxes and box["bot"] > boxes[-1]["top"]:
             box["kind"] = "堆箱（往上疊）"
         boxes.append(box)
