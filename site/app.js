@@ -36,7 +36,6 @@
     if ((m = h.match(/^#\/s\/(\d{4})/))) return pageStock(m[1]);
     for (const r of EXTRA) { const mm = h.match(r.re); if (mm) { nav(r.nav); return r.fn(...mm.slice(1).map(decodeURIComponent)); } }
     if (h.startsWith("#/cards")) { nav("cards"); return pageCards(); }
-    if (h.startsWith("#/dojo")) { nav("dojo"); return pageDojo(); }
     nav("home"); pageHome();
   }
   function nav(k) { const a = document.querySelector(`[data-nav="${k}"]`); if (a) a.classList.add("on"); }
@@ -312,17 +311,6 @@
       document.querySelectorAll("#ctabs .tab").forEach(t => t.classList.remove("on")); b.classList.add("on"); show(b.dataset.k);
     });
     show("0");
-  }
-
-  // ═════════════ 紀律道場（第 4 階段） ═════════════
-  function pageDojo() {
-    const c = dayPick(cardsOf("換股"));
-    app.innerHTML = `<section class="panel dojo">
-      <h2>DISCIPLINE DOJO</h2>
-      <p style="font-size:18px">🥋 紀律道場建置中</p>
-      <p style="color:var(--dim);line-height:1.9">之後會在這裡：輸入持股 → 跌破停損亮紅燈、大師跳出提醒<br>弱勢股 vs 強勢股「換股試算」，用機會成本算給你看</p>
-      <div class="pop" style="max-width:560px;margin:24px auto 0;text-align:left"><span class="t">🔁 先預習</span><br>${esc(c.text)}<small>── ${esc(c.src)}</small></div>
-    </section>`;
   }
 
   window.ML = {

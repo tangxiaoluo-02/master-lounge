@@ -228,3 +228,29 @@ a.tab { display: inline-block; }
   .kpis { grid-template-columns: repeat(2, 1fr); }
   .kpis b { font-size: 17px; }
 }
+
+/* ── 第 4 階段：紀律道場 ── */
+.capital { margin-top: 14px; font-size: 14px; line-height: 2; color: var(--dim); }
+.capital b { color: var(--txt); }
+.capital input { width: 140px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); background: #0a1230; color: var(--txt); font-family: var(--mono); }
+.lampdot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: middle; margin-right: 4px; }
+.lampdot.green { background: #19e6a0; box-shadow: 0 0 8px #19e6a0; } .lampdot.yellow { background: #ffd60a; box-shadow: 0 0 8px #ffd60a; }
+.lampdot.orange { background: #ff8a1f; box-shadow: 0 0 8px #ff8a1f; } .lampdot.red { background: #ff3d6e; box-shadow: 0 0 8px #ff3d6e; }
+.holds { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+.hold { padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line); background: rgba(8,14,32,.7); border-left-width: 4px; }
+.hold.lv-red { border-left-color: #ff3d6e; box-shadow: 0 0 22px rgba(255,61,110,.18); }
+.hold.lv-gold { border-left-color: #ffd60a; box-shadow: 0 0 22px rgba(255,214,10,.14); }
+.hold.lv-orange { border-left-color: #ff8a1f; } .hold.lv-green { border-left-color: #19e6a0; } .hold.lv-gray { border-left-color: var(--dim); }
+.hold .hd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.hold .lt { font-weight: 900; font-size: 14px; }
+.hold .nm { font-weight: 700; font-size: 16px; color: var(--txt); } .hold .code { font-family: var(--mono); color: var(--cyan); font-size: 13px; }
+.hold .px { margin-left: auto; font-family: var(--mono); }
+.reasons { margin: 10px 0 0; padding-left: 18px; font-size: 13.5px; line-height: 1.7; }
+.reasons li.x { color: #ff9fb5; list-style: "✗  "; } .reasons li.w { color: #ffcf8a; list-style: "⚠  "; } .reasons li.v { color: #9fffd8; list-style: "✓  "; }
+.stoprow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); font-size: 13px; color: var(--dim); }
+.stoprow input { width: 90px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); background: #0a1230; color: var(--txt); font-family: var(--mono); }
+.h3 { font-size: 15px; margin: 0 0 10px; }
+.form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--dim); }
+.form input { width: 140px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: #0a1230; color: var(--txt); font-family: var(--mono); font-size: 14px; }
+@media (max-width: 640px) { .holds { grid-template-columns: 1fr; } .form input { width: 120px; } }
