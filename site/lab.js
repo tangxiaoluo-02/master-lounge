@@ -44,7 +44,7 @@
   const C = [
     { g: "大師條件", k: "ok", l: "大師條件全過", t: "bool", h: "朱家泓＝戒律全過；達文熙＝符合賽馬選股法；布林＝帶量（≥ 前 5 日均量 1.5 倍）" },
     { g: "大師條件", k: "nv", l: "朱家泓：犯了幾條戒律", t: "range", u: "條", h: "只有朱家泓的訊號有這一項，加了會排除其他訊號" },
-    { g: "大師條件", k: "vb", l: "排除犯了這些戒律的", t: "bits", h: "只對朱家泓的訊號有作用" },
+    { g: "大師條件", k: "vb", l: "排除犯了這些戒律的", t: "bits", h: "點選要排除的情況（可複選）。只對朱家泓的訊號有作用；小字是書中的戒律／短線守則編號" },
     { g: "大盤", k: "lt", l: "大盤燈號", t: "multi", o: LIGHT },
     { g: "大盤", k: "mk", l: "大盤近 20 日漲跌", t: "range", u: "%" },
     { g: "大盤", k: "br", l: "布林廣度（全市場站上中軌的比例）", t: "range", u: "%", h: "FinLab 的大盤風控（取 10 日平均）：比例低＝多數股票轉弱。FinLab 用 42% 以上轉多、27% 以下轉空，但他們只算前 300 大，這裡是全市場" },
@@ -84,6 +84,15 @@
     { g: "其他", k: "ind", l: "產業別", t: "multi", o: null },
   ];
   const CM = Object.fromEntries(C.map(c => [c.k, c]));
+  // 戒律代號 → 白話內容（和個股頁朱家泓的提醒同一套）
+  const VB_TXT = {
+    "戒律 1": "股價在月線之下", "戒律 2": "已連漲 3 天以上還追", "戒律 3": "價漲量縮＋KD 高檔＋乖離大",
+    "戒律 6": "回檔跌破前低（多頭被破壞）", "戒律 7": "還在盤整區內", "戒律 8": "空頭趨勢中的反彈",
+    "戒律 9": "連續急漲後的高檔大量長紅", "戒律 10": "當天收黑K", "短線守則 9": "KD 的 K 值往下",
+    "短線守則 10": "紅K上影線超過一半", "接近 1 倍": "從低點已漲近 1 倍", "乖離": "離月線太遠（乖離 > 15%）",
+    "大盤": "大盤在月線下或空頭",
+  };
+  const vbLabel = k => VB_TXT[k] || k;
 
   // ── 範本 ──
   const PRESETS = [
@@ -240,7 +249,8 @@
       else if (d.t === "range") body = `<input data-j="${j}" data-f="min" type="number" inputmode="decimal" step="any" placeholder="最小" value="${c.min ?? ""}"><span class="dim">～</span><input data-j="${j}" data-f="max" type="number" inputmode="decimal" step="any" placeholder="最大" value="${c.max ?? ""}"><span class="dim">${esc(d.u || "")}</span>`;
       else {
         const opts = d.t === "bits" ? I.vbits : d.o;
-        body = `<div class="tabs">${opts.map(o => `<button class="tab sm ${(c.set || []).includes(o) ? "on" : ""}" data-j="${j}" data-o="${esc(o)}">${esc(o)}</button>`).join("")}</div>`;
+        body = `<div class="tabs">${opts.map(o => `<button class="tab sm ${(c.set || []).includes(o) ? "on" : ""}" data-j="${j}" data-o="${esc(o)}">${
+          d.t === "bits" ? `${esc(vbLabel(o))}${/^(戒律|短線守則)/.test(o) ? ` <small>${esc(o.replace(" ", ""))}</small>` : ""}` : esc(o)}</button>`).join("")}</div>`;
       }
       const nb = d.t === "bits" ? "" : `<button class="tab sm nt ${c.not ? "on" : ""}" data-not="${j}" title="點一下：從「要符合」改成「要排除」">${c.not ? "🚫 排除" : "要符合"}</button>`;
       return `<div class="cond ${c.not ? "neg" : ""}"><div class="ch"><b>${c.not ? "🚫 排除：" : ""}${esc(d.l)}</b>${nb}<button class="x" data-del="${j}" title="拿掉">✕</button></div>
@@ -347,7 +357,7 @@
       const d = CM[c.k];
       if (d.t === "bool") return c.v ? "是" : "否";
       if (d.t === "range") return [c.min !== "" && c.min !== undefined && c.min !== null ? `≥ ${c.min}` : "", c.max !== "" && c.max !== undefined && c.max !== null ? `≤ ${c.max}` : ""].filter(Boolean).join("、") + (d.u ? " " + d.u : "");
-      return (d.t === "bits" ? "排除：" : "") + (c.set || []).join("、");
+      return d.t === "bits" ? "排除：" + (c.set || []).map(vbLabel).join("、") : (c.set || []).join("、");
     }
     function drawTrades(hit, x) {
       let limit = 60;
