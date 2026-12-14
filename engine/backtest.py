@@ -9,9 +9,9 @@
 - 只有目前還在交易的股票（已下市的不在資料裡 → 結果會稍微偏樂觀，所謂「倖存者偏差」）
 """
 
-from indicators import one_tick_below
+from indicators import one_tick_below, rising, round_tick
 from masters import zhu_core, stage_of
-from structure import find_boxes, turning_points
+from structure import find_boxes, turning_points, trend_at
 import patterns as P
 
 COST = 0.001425 * 2 + 0.003
@@ -60,7 +60,7 @@ def _open(tr, bars):
                "ret": round((bars[n]["c"] / tr["entry"] - 1 - COST) * 100, 2), "days": n - tr["i"]})
 
 
-def backtest_da(bars, breakouts, boxes, light_of):
+def backtest_da(bars, breakouts, boxes, light_of, ind):
     """達文熙：收紅K突破箱頂 → 隔天買進（隔天開低、整天站不回箱頂就不買）
     停損＝箱頂往下一檔；之後每當新箱子的箱底確立，停損上移到「新箱底往下一檔」"""
     trades = []
@@ -78,7 +78,7 @@ def backtest_da(bars, breakouts, boxes, light_of):
             continue
         entry = nb["o"] if nb["o"] >= x["box_top"] else x["box_top"]
         tr = {"s": "da", "i": i + 1, "d": nb["d"], "entry": entry, "stop": x["stop"], "stop0": x["stop"],
-              "ok": race_at(bars, i, x["box_top"], x["box_bot"]), "light": light_of(bars[i]["d"])}
+              "ok": race_at(bars, i, x["box_top"], x["box_bot"]), "light": light_of(bars[i]["d"]), "ma4": ma4_at(ind, i)}
         for j in range(i + 1, n):
             if bars[j]["c"] < tr["stop"]:
                 _close(tr, bars, j, "停損" if tr["stop"] == tr["stop0"] else "移動停損")
@@ -90,6 +90,38 @@ def backtest_da(bars, breakouts, boxes, light_of):
         trades.append(tr)
         busy_until = tr["exit_i"] if tr["exit_i"] is not None else n
     return trades
+
+
+def ma4_at(ind, i):
+    """均線 4 線多頭排列（和個股頁「4 線多頭排列」同一個定義）：MA5>MA10>MA20>MA60，而且四條都往上"""
+    v = [ind[k][i] for k in ("ma5", "ma10", "ma20", "ma60")]
+    return (None not in v and v[0] > v[1] > v[2] > v[3]
+            and all(rising(ind[k], i) for k in ("ma5", "ma10", "ma20", "ma60")))
+
+
+def _zhu_exit(tr, bars, ma5, pts5, h_conf, i):
+    """朱家泓「短線獲利方程式」出場：1 收盤跌破停損　2 頭頭低　3 獲利 10% 後跌破 5 日線　4 獲利 20% 後高檔轉弱"""
+    n = len(bars)
+    last_h = max((p for p in pts5 if p["t"] == "H" and p["c"] <= i), key=lambda p: p["c"], default=None)
+    for j in range(i + 1, n):
+        c = bars[j]["c"]
+        gain = c / tr["entry"] - 1
+        if c < tr["stop"]:
+            _close(tr, bars, j, "停損")
+            return
+        h = h_conf.get(j)
+        if h:
+            if last_h and h["p"] < last_h["p"]:
+                _close(tr, bars, j, "頭頭低")
+                return
+            last_h = h
+        if gain >= 0.10 and ma5[j] and c < ma5[j]:
+            _close(tr, bars, j, "獲利10%後跌破5日線")
+            return
+        if gain >= 0.20 and P.bearish_reversal(bars, j):
+            _close(tr, bars, j, "獲利20%後高檔轉弱")
+            return
+    _open(tr, bars)
 
 
 def backtest_zhu(bars, ind, pts5, light_of):
@@ -114,30 +146,184 @@ def backtest_zhu(bars, ind, pts5, light_of):
             i += 1
             continue
         tr = {"s": "zhu", "i": i, "d": b["d"], "entry": b["c"], "stop": z["stop"], "stop0": z["stop"],
-              "ok": not z["violations"], "sig": z["signal"], "light": light_of(b["d"])}
-        last_h = max((p for p in pts5 if p["t"] == "H" and p["c"] <= i), key=lambda p: p["c"], default=None)
+              "ok": not z["violations"], "sig": z["signal"], "light": light_of(b["d"]), "ma4": ma4_at(ind, i)}
+        _zhu_exit(tr, bars, ma5, pts5, h_conf, i)
+        trades.append(tr)
+        i = tr["exit_i"] + 1 if tr["exit_i"] is not None else n
+    return trades
+
+
+# ───────────────────────────── 試驗訊號（書中其他進場位置，先只做回測） ─────────────────────────────
+# 出處：朱家泓《活用技術分析寶典》11-1「技術分析選股 8 種進場位置」、12-1「做多高勝率進場位置」；
+# 達文熙「箱底反彈」。規則是小龍依書中文字轉成程式的近似版，每日訊號尚未採用。
+
+def _zhu_stop(bars, pts5, i):
+    """同 zhu_core 的停損：進場紅K低點離進場價不到 5% 改守上漲轉折低點；超過 10% 用最大停損 10%"""
+    b, c = bars[i], bars[i]["c"]
+    if (c - b["l"]) / c < 0.05:
+        lows = [p["p"] for p in pts5 if p["t"] == "L" and p["c"] <= i and p["p"] < c]
+        stop = lows[-1] if lows else min(x["l"] for x in bars[i - 10:i + 1])
+    else:
+        stop = b["l"]
+    if (c - stop) / c > 0.10:
+        stop = c * 0.9
+    return round_tick(stop)
+
+
+def _vol_vs(bars, i, a, z):
+    """第 i 天的量是 a～z-1 天平均量的幾倍"""
+    seg = [bars[k]["v"] for k in range(max(0, a), z)]
+    return bars[i]["v"] / max(sum(seg) / len(seg), 1) if seg else 0
+
+
+def _sig_strong_pullback(bars, ind, pts5, i, tp):
+    """12-1 第 5 種：強勢股回檔 1～2 天後，大量實體紅K收盤突破下跌K棒的高點"""
+    if tp["trend"] != "多頭":
+        return False
+    for k in (1, 2):
+        pull = range(i - k, i)
+        if not all(bars[j]["c"] < bars[j - 1]["c"] for j in pull):
+            continue
+        top = i - k - 1                                   # 回檔前最後一天：要是強勢（站上 5 日線、3 線多排）
+        m5, m10, m20 = ind["ma5"][top], ind["ma10"][top], ind["ma20"][top]
+        if None in (m5, m10, m20) or not (bars[top]["c"] > m5 > m10 > m20) or bars[top]["c"] <= bars[top - 1]["c"]:
+            continue
+        if bars[i]["c"] > max(bars[j]["h"] for j in pull) and P.vol_ratio_prev(bars, i) >= 1.3:
+            return True
+    return False
+
+
+def _sig_flat_break(bars, ind, pts5, i, tp):
+    """11-1 第 5 種：多頭上漲中出現 3 天以上的 K 線橫盤（高低差 ≤5%），大量紅K突破橫盤"""
+    if tp["trend"] != "多頭":
+        return False
+    n = 0
+    for m in range(3, 11):                                 # 找最長的橫盤（3～10 天）
+        seg = bars[i - m:i]
+        if max(x["h"] for x in seg) / min(x["l"] for x in seg) - 1 <= 0.05:
+            n = m
+        else:
+            break
+    if not n:
+        return False
+    hi = max(x["h"] for x in bars[i - n:i])
+    return bars[i]["c"] > hi and _vol_vs(bars, i, i - n, i) >= 1.3
+
+
+def _sig_black_break(bars, ind, pts5, i, tp):
+    """11-1 第 8 種：多頭上漲一波後，大量黑K跌破前一天低點或 5 日線，3 天內大量紅K突破那根黑K的最高點"""
+    m20 = ind["ma20"][i]
+    if not m20 or bars[i]["c"] < m20 or not rising(ind["ma20"], i):
+        return False
+    for j in range(i - 3, i):
+        bj = bars[j]
+        if not (bj["c"] < bj["o"] and _vol_vs(bars, j, j - 5, j) >= 1.5):
+            continue
+        if not (bj["c"] < bars[j - 1]["l"] or (ind["ma5"][j] and bj["c"] < ind["ma5"][j])):
+            continue
+        if all(bars[k]["c"] <= bj["h"] for k in range(j + 1, i)) and bars[i]["c"] > bj["h"] and P.vol_ratio_prev(bars, i) >= 1.3:
+            return True
+    return False
+
+
+def _sig_ma_tangle(bars, ind, pts5, i, tp):
+    """12-1 第 4 種：均線 3 線或 4 線糾結（一字底），大量實體紅K收盤突破"""
+    ms = [ind[k][i - 1] for k in ("ma5", "ma10", "ma20")]
+    if None in ms:
+        return False
+    if ind["ma60"][i - 1] is not None and abs(ind["ma60"][i - 1] / min(ms) - 1) <= 0.02:
+        ms.append(ind["ma60"][i - 1])
+    if max(ms) / min(ms) - 1 > 0.015:
+        return False
+    now = [ind[k][i] for k in ("ma5", "ma10", "ma20", "ma60") if ind[k][i] is not None]
+    return bars[i]["c"] > max(now) and P.vol_ratio_prev(bars, i) >= 1.3
+
+
+def _sig_false_break(bars, ind, pts5, i, tp):
+    """12-1 第 6 種：盤整中先假跌破下頸線（10 天內），再大量實體紅K收盤突破上頸線"""
+    if i < 12:
+        return False
+    t0 = trend_at(bars, pts5, i - 11)
+    if t0["trend"] != "盤整" or not t0.get("L2") or not tp.get("H2"):
+        return False
+    low_neck, up_neck = t0["L2"]["p"], tp["H2"]["p"]
+    if up_neck <= low_neck:
+        return False
+    fake = any(bars[k]["c"] < low_neck for k in range(i - 10, i))
+    return fake and bars[i]["c"] > up_neck and P.vol_ratio_prev(bars, i) >= 1.3
+
+
+EXP_ZHU = [("強勢回檔續攻", _sig_strong_pullback), ("K線橫盤突破", _sig_flat_break),
+           ("突破大量黑K", _sig_black_break), ("均線糾結突破", _sig_ma_tangle), ("假跌破真上漲", _sig_false_break)]
+BREAKOUT_TYPE = {"K線橫盤突破", "均線糾結突破", "假跌破真上漲"}     # 屬於「突破盤整」，戒律 7（盤整區內勿進場）不適用
+
+
+def backtest_zhu_exp(bars, ind, pts5, light_of):
+    """朱家泓書中其他進場位置（試驗）：進場條件＝書中進場K線（實體紅K≥2%、收盤站上 5 日線、突破昨高），
+    加上各位置的條件；停損、出場、戒律都和三種主要訊號相同"""
+    trades = []
+    ma5 = ind["ma5"]
+    n = len(bars)
+    h_conf = {p["c"]: p for p in pts5 if p["t"] == "H"}
+    busy = {name: -1 for name, _ in EXP_ZHU}
+    for i in range(WARMUP, n - 1):
+        b, pb = bars[i], bars[i - 1]
+        if not (b["c"] > b["o"] and (b["c"] - b["o"]) / pb["c"] >= 0.02 and b["c"] > pb["h"]
+                and ma5[i] and b["c"] > ma5[i] and liquid(b)):
+            continue
+        tp = None
+        z = None
+        for name, f in EXP_ZHU:
+            if i <= busy[name]:
+                continue
+            if tp is None:
+                tp = trend_at(bars, pts5, i - 1)
+            if not f(bars, ind, pts5, i, tp):
+                continue
+            if z is None:
+                z = zhu_core(bars, ind, pts5, i, light_of(b["d"]), t_prev=tp)
+                K, Kp = ind["k"][i], ind["k"][i - 1]
+                kd_down = K is not None and Kp is not None and K < Kp
+            viol = [v for v in z["violations"] if not (name in BREAKOUT_TYPE and "戒律 7" in v)]
+            if kd_down and not any("短線守則 9" in v for v in viol):
+                viol.append("KD 的 K 值往下（短線守則 9）")
+            stop = _zhu_stop(bars, pts5, i)
+            tr = {"s": "zhu_x", "i": i, "d": b["d"], "entry": b["c"], "stop": stop, "stop0": stop,
+                  "ok": not viol, "sig": name, "light": light_of(b["d"]), "ma4": ma4_at(ind, i)}
+            _zhu_exit(tr, bars, ma5, pts5, h_conf, i)
+            trades.append(tr)
+            busy[name] = tr["exit_i"] if tr["exit_i"] is not None else n
+    return trades
+
+
+def backtest_da_bottom(bars, ind, boxes, light_of):
+    """達文熙「箱底反彈」（試驗）：箱子還在時，開盤在箱底附近（3% 內）、出現轉強K線組合的紅K → 當天收盤買；
+    停損＝這根紅K的開盤價；之後新箱底確立就上移停損（和箱頂突破相同）"""
+    trades = []
+    new_bot = {}
+    for bx in boxes:
+        new_bot[bx["made"]] = max(new_bot.get(bx["made"], 0), bx["bot0"])
+    n, busy = len(bars), -1
+    for i in range(WARMUP, n - 1):
+        b = bars[i]
+        if i <= busy or not (b["c"] > b["o"] and liquid(b)):
+            continue
+        box = next((bx for bx in reversed(boxes) if bx["made"] <= i - 1 and bx["start"] <= i <= bx["end"]), None)
+        if not box or b["o"] > box["bot0"] * 1.03 or b["c"] >= box["top"] or not P.bullish_reversal(bars, i):
+            continue
+        stop = b["o"] if b["o"] < b["c"] else one_tick_below(b["c"])
+        tr = {"s": "da_x", "i": i, "d": b["d"], "entry": b["c"], "stop": stop, "stop0": stop, "sig": "箱底反彈",
+              "ok": race_at(bars, i, box["top"], box["bot0"]), "light": light_of(b["d"]), "ma4": ma4_at(ind, i)}
         for j in range(i + 1, n):
-            c = bars[j]["c"]
-            gain = c / tr["entry"] - 1
-            if c < tr["stop"]:
-                _close(tr, bars, j, "停損")
+            if bars[j]["c"] < tr["stop"]:
+                _close(tr, bars, j, "停損" if tr["stop"] == tr["stop0"] else "移動停損")
                 break
-            h = h_conf.get(j)
-            if h:
-                if last_h and h["p"] < last_h["p"]:
-                    _close(tr, bars, j, "頭頭低")
-                    break
-                last_h = h
-            if gain >= 0.10 and ma5[j] and c < ma5[j]:
-                _close(tr, bars, j, "獲利10%後跌破5日線")
-                break
-            if gain >= 0.20 and P.bearish_reversal(bars, j):
-                _close(tr, bars, j, "獲利20%後高檔轉弱")
-                break
+            if j in new_bot:
+                tr["stop"] = max(tr["stop"], one_tick_below(new_bot[j]))
         else:
             _open(tr, bars)
         trades.append(tr)
-        i = tr["exit_i"] + 1 if tr["exit_i"] is not None else n
+        busy = tr["exit_i"] if tr["exit_i"] is not None else n
     return trades
 
 
@@ -221,29 +407,31 @@ def summarize(all_trades):
     return out
 
 
-ZHU_SIGS = ["盤整的突破", "回後買上漲", "突破前高續攻"]
+SIGNALS = [("da", "箱頂突破", False), ("da_x", "箱底反彈", True),
+           ("zhu", "盤整的突破", False), ("zhu", "回後買上漲", False), ("zhu", "突破前高續攻", False)] + \
+          [("zhu_x", name, True) for name, _ in EXP_ZHU]
 
 
 def by_signal(all_trades, keep=60):
-    """依訊號種類分組：每一種訊號「全部」和「符合條件（戒律全過／賽馬）」各算一次成績，並附最近的模擬紀錄"""
-    groups = [("da", "箱頂突破", "全部", lambda t: t["s"] == "da"),
-              ("da", "箱頂突破", "符合賽馬", lambda t: t["s"] == "da" and t["ok"])]
-    for sig in ZHU_SIGS:
-        groups.append(("zhu", sig, "全部", lambda t, sig=sig: t["s"] == "zhu" and t.get("sig") == sig))
-        groups.append(("zhu", sig, "戒律全過", lambda t, sig=sig: t["s"] == "zhu" and t.get("sig") == sig and t["ok"]))
+    """依訊號種類分組；每種訊號分三種條件：全部／符合條件（戒律全過、賽馬）／符合條件＋均線 4 線多排"""
     out = []
-    for k, (master, sig, cond, f) in enumerate(groups):
-        ts = [t for t in all_trades if f(t)]
-        s = stats(ts)
-        good = [t for t in ts if t["light"] in ("green", "yellow")]
-        bad = [t for t in ts if t["light"] in ("orange", "red")]
-        recent = sorted(ts, key=lambda t: t["d"], reverse=True)[:keep]
-        out.append({"key": f"g{k}", "master": master, "sig": sig, "cond": cond,
-                    **{x: s.get(x) for x in ("n", "closed", "open", "win_rate", "avg_ret", "avg_win", "avg_loss",
-                                             "profit_factor", "median_days", "max_win", "max_loss")},
-                    "good": _brief(stats(good)), "bad": _brief(stats(bad)),
-                    "trades": [{x: t.get(x) for x in ("code", "name", "s", "sig", "ok", "d", "entry", "stop0",
-                                                      "exit_d", "ret", "reason")} for t in recent]})
+    for k, (s, sig, exp) in enumerate(SIGNALS):
+        master = "da" if s.startswith("da") else "zhu"
+        base = [t for t in all_trades if t["s"] == s and (s == "da" or t.get("sig") == sig)]
+        okname = "符合賽馬" if master == "da" else "戒律全過"
+        for c, (cond, f) in enumerate([("全部", lambda t: True), (okname, lambda t: t["ok"]),
+                                       (okname + "＋4線多排", lambda t: t["ok"] and t.get("ma4"))]):
+            ts = [t for t in base if f(t)]
+            st = stats(ts)
+            good = [t for t in ts if t["light"] in ("green", "yellow")]
+            bad = [t for t in ts if t["light"] in ("orange", "red")]
+            recent = sorted(ts, key=lambda t: t["d"], reverse=True)[:keep]
+            out.append({"key": f"g{k}_{c}", "master": master, "sig": sig, "cond": cond, "level": c, "exp": exp,
+                        **{x: st.get(x) for x in ("n", "closed", "open", "win_rate", "avg_ret", "avg_win", "avg_loss",
+                                                  "profit_factor", "median_days", "max_win", "max_loss")},
+                        "good": _brief(stats(good)), "bad": _brief(stats(bad)),
+                        "trades": [{x: t.get(x) for x in ("code", "name", "s", "sig", "ok", "ma4", "d", "entry", "stop0",
+                                                          "exit_d", "ret", "reason")} for t in recent]})
     return out
 
 
@@ -253,4 +441,4 @@ def _brief(s):
 
 def slim(t):
     """存進個股檔／回測頁的精簡版"""
-    return {k: t.get(k) for k in ("s", "d", "entry", "stop0", "ok", "sig", "exit_d", "exit", "ret", "reason", "days")}
+    return {k: t.get(k) for k in ("s", "d", "entry", "stop0", "ok", "sig", "ma4", "exit_d", "exit", "ret", "reason", "days")}
