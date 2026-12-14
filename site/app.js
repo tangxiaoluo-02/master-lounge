@@ -137,6 +137,7 @@
           <button class="tab" data-f="both">兩師同意 ${screen.filter(x => x.zhu.verdict === "可進場" && x.da.verdict === "可進場").length}</button>
           <button class="tab" data-f="da">箱子突破 ${screen.filter(x => x.da.signal).length}</button>
           <button class="tab" data-f="zhu">朱家泓訊號 ${screen.filter(x => x.zhu.signal).length}</button>
+          <button class="tab" data-f="ma4">4 線多排 ${screen.filter(x => x.ma4).length}</button>
           <button class="tab" data-f="strong">相對強勢 ${screen.filter(x => x.strength === "強勢").length}</button>
         </div>
         <div class="cands" id="cands"></div>
@@ -145,7 +146,7 @@
 
     const draw = f => {
       const list = screen.filter(x => f === "all" ? true : f === "both" ? (x.zhu.verdict === "可進場" && x.da.verdict === "可進場")
-        : f === "da" ? !!x.da.signal : f === "zhu" ? !!x.zhu.signal : x.strength === "強勢");
+        : f === "da" ? !!x.da.signal : f === "zhu" ? !!x.zhu.signal : f === "ma4" ? !!x.ma4 : x.strength === "強勢");
       $("#cands").innerHTML = list.length ? list.map(candCard).join("") : `<div class="empty">今天沒有符合的股票。<br>「不用每一球都揮棒，只等最甜的那一球。」</div>`;
     };
     $("#ftabs").addEventListener("click", e => {
@@ -167,7 +168,8 @@
         <span class="px ${sign(x.chg_pct)}">${num(x.close)} ${pct(x.chg_pct)}</span></div>
       <div class="ind">${esc(x.industry)}｜量是昨天 ${num(x.vol_ratio, 1)} 倍${x.strength ? "｜" + esc(x.strength) : ""}</div>
       <div class="badges">${vBadge("達", x.da.signal, x.da.verdict)}${vBadge("朱", x.zhu.signal, x.zhu.verdict)}
-        ${x.zhu.signal && x.zhu.violations ? `<span class="bd mid">犯戒律 ${x.zhu.violations} 條</span>` : ""}</div>
+        ${x.zhu.signal && x.zhu.violations ? `<span class="bd mid">犯戒律 ${x.zhu.violations} 條</span>` : ""}
+        ${x.ma4 ? `<span class="bd ok" title="均線 4 線多頭排列：回測顯示加上這個條件成績明顯較好">4 線多排</span>` : ""}</div>
       ${p ? `<div class="risk"><span>進場 <b>${p.entry}</b></span><span>停損 <b>${p.stop}</b></span><span class="loss">1張約賠 ${p.loss_per_lot_with_cost.toLocaleString()}（-${p.risk_pct}%）</span></div>` : ""}
     </a>`;
   }

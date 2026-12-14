@@ -94,7 +94,28 @@ def race_horse(bars, boxes, i):
     return res
 
 
-def zhu_core(bars, ind, pts5, i, market_light=None, t_prev=None, t_now=None):
+def black_break(bars, ind, i):
+    """朱家泓書 11-1 第 8 種進場位置「突破大量黑K」：多頭上漲一波後（站上上揚的月線），
+    大量黑K（量 ≥ 前 5 日均量 1.5 倍）跌破前一天低點或 5 日線，之後 3 天內大量紅K（量 ≥ 昨天 1.3 倍）收盤突破那根黑K的最高點"""
+    m20 = ind["ma20"][i]
+    if i < 10 or not m20 or bars[i]["c"] < m20 or not rising(ind["ma20"], i):
+        return False
+    for j in range(i - 3, i):
+        bj = bars[j]
+        avg5 = sum(bars[k]["v"] for k in range(j - 5, j)) / 5
+        if not (bj["c"] < bj["o"] and bj["v"] >= avg5 * 1.5):
+            continue
+        if not (bj["c"] < bars[j - 1]["l"] or (ind["ma5"][j] and bj["c"] < ind["ma5"][j])):
+            continue
+        if all(bars[k]["c"] <= bj["h"] for k in range(j + 1, i)) and bars[i]["c"] > bj["h"] and P.vol_ratio_prev(bars, i) >= 1.3:
+            return True
+    return False
+
+
+EXP_BLACK = "突破大量黑K（試驗）"
+
+
+def zhu_core(bars, ind, pts5, i, market_light=None, t_prev=None, t_now=None, extra=False):
     """朱家泓：第 i 天收盤時的進場訊號、犯了哪些戒律、停損價。只用到第 i 天以前的資料（回測也用這個）"""
     b, pb = bars[i], bars[i - 1]
     c = b["c"]
@@ -121,6 +142,8 @@ def zhu_core(bars, ind, pts5, i, market_light=None, t_prev=None, t_now=None):
             zhu["signal"] = "回後買上漲"
         elif t_prev["trend"] == "多頭" and neck and c > neck and v_ok:
             zhu["signal"] = "突破前高續攻"
+        elif extra and black_break(bars, ind, i):          # 每日才看；回測的主要三訊號不含它（它在試驗回測裡另外算）
+            zhu["signal"] = EXP_BLACK
 
     # 進場 10 大戒律＋短線守則
     V = zhu["violations"]
@@ -192,7 +215,7 @@ def analyze_stock(bars, ind, market=None, rel=None):
     bear_pat = P.bearish_reversal(bars, i)
 
     # ═════════ 朱家泓 ═════════
-    zc = zhu_core(bars, ind, pts5, i, market["light"] if market else None, t_prev, t_now)
+    zc = zhu_core(bars, ind, pts5, i, market["light"] if market else None, t_prev, t_now, extra=True)
     zhu = {"master": "朱家泓", "say": [], "violations": zc["violations"], "signal": zc["signal"], "plan": None}
     V, body_pct = zc["violations"], zc["body_pct"]
     if zhu["signal"]:
@@ -205,6 +228,10 @@ def analyze_stock(bars, ind, market=None, rel=None):
     zhu["trend"] = t_now["trend"]
     if zhu["signal"] == "盤整的突破":
         zhu["say"].append("今天帶量收盤突破盤整的上頸線，朱老師視為「多頭確認」。")
+    if zhu["signal"] == EXP_BLACK:
+        zhu["say"].append("🧪 今天出現「突破大量黑K」：前幾天的大量黑K沒有讓股價走弱，今天大量紅K收復它的最高點（書中 11-1 第 8 種進場位置）。這是試驗訊號，過去成績可到「回測」頁查。")
+    if zhu["signal"] and align4:
+        zhu["say"].append("✅ 均線 4 線多頭排列：回測顯示，朱老師的訊號加上這個條件，平均成績明顯比較好。")
     zhu["say"].append(f"短線趨勢：{t_now['trend']}（{'頭頭高、底底高' if t_now['trend']=='多頭' else '頭頭低、底底低' if t_now['trend']=='空頭' else '不是多頭也不是空頭'}）；中線趨勢：{t_mid['trend']}。")
     zhu["say"].append(f"均線：{ma_text}；位置：{stage}（離近半年低點 +{up_from_low}%）。")
     if zhu["signal"] and not V:
@@ -311,7 +338,7 @@ def analyze_stock(bars, ind, market=None, rel=None):
 
     return {
         "date": b["d"], "close": r2(c), "chg_pct": r2(P.chg(bars, i) * 100), "vol": b["v"],
-        "vol_ratio": r2(vr), "trend": t_now["trend"], "trend_mid": t_mid["trend"], "ma_text": ma_text,
+        "vol_ratio": r2(vr), "trend": t_now["trend"], "trend_mid": t_mid["trend"], "ma_text": ma_text, "ma4": bool(align4),
         "stage": stage, "up_from_low": up_from_low, "patterns_bull": bull_pat, "patterns_bear": bear_pat,
         "zhu": zhu, "da": da, "zhang": zj, "summary": summary, "tags": tags,
         "_pts5": pts5, "_boxes": boxes, "_breakouts": breakouts,
