@@ -84,7 +84,7 @@
 
     // ── 版面 ──
     layout() {
-      const padR = 62, padT = 44, gap = 8;
+      const padR = 72, padT = 44, gap = 8;
       const usable = this.H - padT - 22;
       const mainH = Math.round(usable * 0.62), volH = Math.round(usable * 0.14), subH = usable - mainH - volH - gap * 2;
       return {
@@ -192,9 +192,7 @@
       // 進場 / 停損 / 目標
       if (this.show.plan && this.plan) {
         const P = this.plan;
-        this._hline(P.entry, COL.entry, `進場 ${P.entry}`, Y, L);
-        this._hline(P.stop, COL.stop, `停損 ${P.stop}`, Y, L);
-        if (P.target) this._hline(P.target, COL.target, `壓力 ${P.target}`, Y, L);
+        this._hlines([[P.target, COL.target, "壓力"], [P.entry, COL.entry, "進場"], [P.stop, COL.stop, "停損"]], Y, L);
       }
 
       // 成交量
@@ -251,13 +249,31 @@
       for (let i = this.s; i < this.e; i++) { const v = arr[i]; if (v === null || v === undefined) { on = false; continue; } const x = this.X(i), y = Y(v); if (on) g.lineTo(x, y); else { g.moveTo(x, y); on = true; } }
       g.stroke(); g.restore();
     }
-    _hline(p, col, text, Y, L) {
-      if (p == null) return; const g = this.ctx, y = Y(p); if (y < L.main.y0 || y > L.main.y1) return;
-      g.save(); g.strokeStyle = col; g.setLineDash([6, 4]); g.lineWidth = 1.2; g.shadowColor = col; g.shadowBlur = 6;
-      g.beginPath(); g.moveTo(L.x0, y); g.lineTo(L.x1, y); g.stroke(); g.restore();
-      g.font = "bold 10px sans-serif"; const w = g.measureText(text).width + 8;
-      g.fillStyle = col; g.fillRect(L.x1 - w - 2, y - 15, w, 13); g.fillStyle = "#050814"; g.fillText(text, L.x1 - w + 2, y - 5);
-      g.fillStyle = col; g.fillRect(L.x1 + 2, y - 7, L.padR - 4, 14); g.fillStyle = "#050814"; g.font = "bold 10px 'JetBrains Mono', monospace"; g.fillText(p, L.x1 + 5, y + 4);
+    // 進場／停損／壓力：虛線畫在準確價位，文字併進右側價格標籤（不擋 K 棒）；標籤太近時自動上下錯開
+    _hlines(items, Y, L) {
+      const g = this.ctx, H = 14;
+      const list = items.filter(([p]) => p != null).map(([p, col, name]) => ({ p, col, name, y: Y(p) }))
+        .filter(t => t.y >= L.main.y0 && t.y <= L.main.y1).sort((a, b) => a.y - b.y);
+      for (const t of list) {
+        g.save(); g.strokeStyle = t.col; g.setLineDash([6, 4]); g.lineWidth = 1.2; g.shadowColor = t.col; g.shadowBlur = 6;
+        g.beginPath(); g.moveTo(L.x0, t.y); g.lineTo(L.x1, t.y); g.stroke(); g.restore();
+      }
+      // 由上往下排，重疊就往下推；最後超出底部再整串往上推
+      for (let k = 0; k < list.length; k++) list[k].ty = Math.max(list[k].y, k ? list[k - 1].ty + H + 1 : -1e9);
+      const over = list.length ? list[list.length - 1].ty + H / 2 - L.main.y1 : 0;
+      if (over > 0) list.forEach(t => t.ty -= over);
+      g.textBaseline = "middle";
+      for (const t of list) {
+        g.font = "bold 10px sans-serif"; const wn = g.measureText(t.name).width;
+        g.font = "bold 10px 'JetBrains Mono', monospace"; const wp = g.measureText(String(t.p)).width;
+        const w = Math.max(L.padR - 4, wn + wp + 10), x = L.x1 + L.padR - 2 - w;
+        g.fillStyle = t.col; g.fillRect(x, t.ty - H / 2, w, H);
+        if (Math.abs(t.ty - t.y) > 1) { g.fillRect(L.x1 - 6, t.y - 1, 6, 2); }   // 錯開時用小橫條指回真正的價位
+        g.fillStyle = "#050814";
+        g.font = "bold 10px sans-serif"; g.fillText(t.name, x + 4, t.ty + 1);
+        g.font = "bold 10px 'JetBrains Mono', monospace"; g.fillText(String(t.p), x + 6 + wn, t.ty + 1);
+      }
+      g.textBaseline = "alphabetic";
     }
     _legend(i) {
       const g = this.ctx; g.font = "11px 'JetBrains Mono', monospace"; let x = 8; const y = 36;
