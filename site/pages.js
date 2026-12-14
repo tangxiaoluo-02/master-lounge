@@ -250,7 +250,11 @@
       ${B.by_signal ? `<section class="panel" style="margin-top:18px">
         <div class="ph"><h2>依訊號分組的成績</h2><span class="en">BY SIGNAL</span><span class="r">點任一列，看該訊號的模擬紀錄</span></div>
         <p class="mini" style="margin-top:0">同一位老師的不同訊號，成績可能差很多。「平均每筆」和「獲利因子」（賺的總額 ÷ 賠的總額，大於 1 才是整體賺錢）比勝率更重要。</p>
+        <div class="tabs" id="sigcond" style="margin-bottom:12px">
+          <button class="tab" data-l="0">全部訊號</button><button class="tab on" data-l="1">戒律全過／符合賽馬</button><button class="tab" data-l="2">再加 4 線多排</button></div>
+        <p class="mini" id="sigdesc" style="margin-top:0"></p>
         <div id="sigtbl"></div><div id="sigcards" class="sigcards"></div>
+        <p class="mini">🧪＝試驗訊號：書中其他進場位置，小龍依文字轉成程式的近似版，目前只做回測，每日個股評語和選股名單還沒採用。</p>
       </section>` : ""}
 
       <section class="panel" style="margin-top:18px" id="rsec">
@@ -263,6 +267,12 @@
         <ul class="method">
           <li><b>達文熙・箱頂突破</b>：收紅K突破箱頂 → 隔天買進（隔天開盤在箱頂上用開盤價；開低但盤中站回就用箱頂價；整天站不回去就不買）。停損＝箱頂往下一檔；每當新的箱底確立，停損上移到「新箱底往下一檔」。</li>
           <li><b>朱家泓・進場訊號</b>：盤整的突破／回後買上漲／突破前高續攻，當天收盤買。出場依「短線獲利方程式」：收盤跌破停損、出現頭頭低、獲利 10% 後跌破 5 日線、獲利 20% 後高檔轉弱 K 線。</li>
+          <li><b>🧪 試驗訊號</b>（朱家泓書 11-1「8 種進場位置」、12-1「做多高勝率進場位置」）：進場K棒條件和上面相同，再加各自的位置條件——
+            <b>強勢回檔續攻</b>：多頭中強勢股回檔 1～2 天，大量紅K突破回檔K棒高點；<b>K線橫盤突破</b>：多頭中 3 天以上橫盤（高低差 5% 內），大量突破；
+            <b>突破大量黑K</b>：大量黑K跌破前一天低點或 5 日線後 3 天內，大量紅K突破那根黑K的最高點；<b>均線糾結突破</b>：前一天 5、10、20 日線（及季線）擠在 1.5% 內，大量紅K站上全部均線；
+            <b>假跌破真上漲</b>：盤整中 10 天內曾收盤跌破下頸線，再大量紅K突破上頸線。停損、出場、戒律和三種主要訊號相同（屬於突破盤整的三種不算「盤整區內勿進場」）。
+            <b>達文熙・箱底反彈</b>：開盤在箱底 3% 內、出現轉強K線組合的紅K，當天收盤買，停損＝紅K開盤價，新箱底確立就上移停損。</li>
+          <li>「突破前高續攻」是當初寫程式時自訂的名稱（多頭中帶量突破前一個高點），書中 2-2 的多頭進場口訣只有「回後買上漲」「盤整的突破」兩個。</li>
           <li>一律以<b>收盤價</b>判斷出場；同一檔股票同一個方法，手上有部位時不重複進場；只算成交量 ≥1000 張、股價 ≥5 元的訊號。</li>
           <li>⚠️ 限制：沒算滑價；只包含目前還在交易的股票（已下市的不在裡面，成績會稍微偏樂觀）；股價用還原權值；只有 2 年資料，而且包含一段大漲和一段大跌，換成別的年份結果可能不同。</li>
           <li>⚠️ 回測是「照規則機械式操作」的成績，不代表未來，也不是投資建議。它最大的用處是：讓你用數字相信紀律。</li>
@@ -270,7 +280,7 @@
       </section>`;
     const tradeCols = [
       { k: "code", label: "股票", f: (v, r) => stockLink(v, r.name) },
-      { k: "s", label: "方法", f: (v, r) => (v === "da" ? "箱頂突破" : esc(r.sig || "朱家泓")) + (r.ok ? "" : ` <span class="bd no">${v === "da" ? "不符賽馬" : "犯戒律"}</span>`) },
+      { k: "s", label: "方法", f: (v, r) => (v === "da" ? "箱頂突破" : esc(r.sig || "朱家泓")) + (r.ok ? "" : ` <span class="bd no">${v.startsWith("da") ? "不符賽馬" : "犯戒律"}</span>`) + (r.ma4 ? ` <span class="bd ok">4線多排</span>` : "") },
       { k: "d", label: "買進日", f: v => `<span class="mono">${v}</span>` },
       { k: "entry", label: "買價", num: true, f: v => num(v) },
       { k: "stop0", label: "停損", num: true, f: v => num(v) },
@@ -280,42 +290,53 @@
     ];
     table($("#rtbl"), tradeCols, B.recent, { sort: "d", dir: -1, limit: 30 });
 
-    // 依訊號分組：點一列 → 下方紀錄換成該組
+    // 依訊號分組：上方切換條件，點一列 → 下方紀錄換成該組
     if (B.by_signal) {
       const G = B.by_signal, who = m => m === "da" ? "達文熙" : "朱家泓";
       const wr = v => v === null || v === undefined ? "-" : `${v}%`;
-      table($("#sigtbl"), [
-        { k: "sig", label: "訊號", v: r => r.key, f: (v, r) => `<a href="javascript:void 0" class="pickg" data-g="${r.key}"><span class="dim">${who(r.master)}・</span>${esc(v)}</a>` },
-        { k: "cond", label: "條件", f: v => v === "全部" ? `<span class="dim">全部</span>` : `<span class="bd ok">${esc(v)}</span>` },
-        { k: "closed", label: "筆數", num: true, f: v => (v || 0).toLocaleString() },
-        { k: "win_rate", label: "勝率", num: true, f: wr },
-        { k: "avg_ret", label: "平均每筆", num: true, f: pc },
-        { k: "profit_factor", label: "獲利因子", num: true, f: v => v === null || v === undefined ? "-" : `<b class="${v >= 1 ? "up" : "down"}">${v}</b>` },
-        { k: "avg_win", label: "賺時平均", num: true, f: pc },
-        { k: "avg_loss", label: "賠時平均", num: true, f: pc },
-        { k: "gd", label: "大盤綠黃燈", num: true, v: r => r.good.avg_ret, f: (v, r) => pc(r.good.avg_ret) },
-        { k: "bd", label: "大盤橘紅燈", num: true, v: r => r.bad.avg_ret, f: (v, r) => pc(r.bad.avg_ret) },
-        { k: "median_days", label: "持有天數", num: true, f: v => v ?? "-" },
-      ], G, { limit: 50 });
-      // 手機版：每個訊號一張卡片
-      $("#sigcards").innerHTML = G.map(g => `<div class="sigc" data-g="${g.key}">
-          <div class="sigc-h"><span><span class="dim">${who(g.master)}・</span><b>${esc(g.sig)}</b></span>
-            ${g.cond === "全部" ? `<span class="bd no">全部</span>` : `<span class="bd ok">${esc(g.cond)}</span>`}</div>
-          <div class="sigc-k">
-            <div><small>筆數</small><b>${(g.closed || 0).toLocaleString()}</b></div>
-            <div><small>勝率</small><b>${wr(g.win_rate)}</b></div>
-            <div><small>平均每筆</small><b>${pc(g.avg_ret)}</b></div>
-            <div><small>獲利因子</small><b class="${(g.profit_factor ?? 0) >= 1 ? "up" : "down"}">${g.profit_factor ?? "-"}</b></div>
-          </div>
-          <div class="sigc-f">賺時 ${pc(g.avg_win)}・賠時 ${pc(g.avg_loss)}｜大盤綠黃燈 ${pc(g.good.avg_ret)}・橘紅燈 ${pc(g.bad.avg_ret)}
-            ${(g.closed || 0) < 100 ? `<br><span style="color:var(--gold)">⚠ 筆數少於 100，成績容易是運氣</span>` : ""}</div>
-          <div class="sigc-go">看模擬紀錄 ›</div>
-        </div>`).join("");
+      const NOTE = { "突破前高續攻": "（程式自訂）" };
+      const name = g => `<span class="dim">${who(g.master)}・</span>${g.exp ? "🧪" : ""}<b>${esc(g.sig)}</b><span class="dim">${NOTE[g.sig] || ""}</span>`;
+      const DESC = ["每一次出現訊號都買，不管戒律。", "朱家泓訊號只算戒律全過的；達文熙只算符合賽馬選股法的。",
+        "在「戒律全過／符合賽馬」之外，再要求均線 4 線多頭排列（MA5＞MA10＞MA20＞MA60 且都往上，書中高勝率進場位置的條件）。"];
+      const show = lv => {
+        const rows = G.filter(g => g.level === lv);
+        $("#sigdesc").textContent = DESC[lv];
+        table($("#sigtbl"), [
+          { k: "sig", label: "訊號", v: r => r.key, f: (v, r) => `<a href="javascript:void 0" class="pickg" data-g="${r.key}">${name(r)}</a>` },
+          { k: "closed", label: "筆數", num: true, f: v => (v || 0).toLocaleString() },
+          { k: "win_rate", label: "勝率", num: true, f: wr },
+          { k: "avg_ret", label: "平均每筆", num: true, f: pc },
+          { k: "profit_factor", label: "獲利因子", num: true, f: v => v === null || v === undefined ? "-" : `<b class="${v >= 1 ? "up" : "down"}">${v}</b>` },
+          { k: "avg_win", label: "賺時平均", num: true, f: pc },
+          { k: "avg_loss", label: "賠時平均", num: true, f: pc },
+          { k: "gd", label: "大盤綠黃燈", num: true, v: r => r.good.avg_ret, f: (v, r) => pc(r.good.avg_ret) },
+          { k: "bd", label: "大盤橘紅燈", num: true, v: r => r.bad.avg_ret, f: (v, r) => pc(r.bad.avg_ret) },
+          { k: "median_days", label: "持有天數", num: true, f: v => v ?? "-" },
+        ], rows, { limit: 50 });
+        // 手機版：每個訊號一張卡片
+        $("#sigcards").innerHTML = rows.map(g => `<div class="sigc" data-g="${g.key}">
+            <div class="sigc-h"><span>${name(g)}</span></div>
+            <div class="sigc-k">
+              <div><small>筆數</small><b>${(g.closed || 0).toLocaleString()}</b></div>
+              <div><small>勝率</small><b>${wr(g.win_rate)}</b></div>
+              <div><small>平均每筆</small><b>${pc(g.avg_ret)}</b></div>
+              <div><small>獲利因子</small><b class="${(g.profit_factor ?? 0) >= 1 ? "up" : "down"}">${g.profit_factor ?? "-"}</b></div>
+            </div>
+            <div class="sigc-f">賺時 ${pc(g.avg_win)}・賠時 ${pc(g.avg_loss)}｜大盤綠黃燈 ${pc(g.good.avg_ret)}・橘紅燈 ${pc(g.bad.avg_ret)}
+              ${(g.closed || 0) < 100 ? `<br><span style="color:var(--gold)">⚠ 筆數少於 100，成績容易是運氣</span>` : ""}</div>
+            <div class="sigc-go">看模擬紀錄 ›</div>
+          </div>`).join("");
+      };
+      show(1);
+      $("#sigcond").addEventListener("click", e => {
+        const b = e.target.closest(".tab"); if (!b) return;
+        $("#sigcond").querySelectorAll(".tab").forEach(x => x.classList.toggle("on", x === b)); show(+b.dataset.l);
+      });
       const pick = e => {
         const el = e.target.closest(".pickg, .sigc") || (e.target.closest("tr") && e.target.closest("tr").querySelector(".pickg"));
         if (!el) return; e.preventDefault();
         const g = G.find(x => x.key === el.dataset.g); if (!g) return;
-        $("#rsec h2").textContent = `${who(g.master)}・${g.sig}（${g.cond}）模擬紀錄`;
+        $("#rsec h2").textContent = `${who(g.master)}・${g.exp ? "🧪" : ""}${g.sig}（${g.cond}）模擬紀錄`;
         $("#rnote").innerHTML = `最近 ${g.trades.length} 筆｜<a href="javascript:void 0" id="rreset">回到預設</a>`;
         table($("#rtbl"), tradeCols, g.trades, { sort: "d", dir: -1, limit: 30, empty: "這個訊號沒有交易紀錄" });
         $("#rreset").addEventListener("click", () => {

@@ -131,8 +131,9 @@ def main():
         except Exception as e:
             print(f"  分析失敗 {code}: {e}", file=sys.stderr)
             continue
-        trades = BT.backtest_da(bars, a["_breakouts"], a["_boxes"], light_of) + BT.backtest_zhu(bars, ind, a["_pts5"], light_of)
-        for tr in trades:
+        trades = BT.backtest_da(bars, a["_breakouts"], a["_boxes"], light_of, ind) + BT.backtest_zhu(bars, ind, a["_pts5"], light_of)
+        exp_trades = BT.backtest_zhu_exp(bars, ind, a["_pts5"], light_of) + BT.backtest_da_bottom(bars, ind, a["_boxes"], light_of)
+        for tr in trades + exp_trades:   # 試驗訊號只進回測統計，不放進個股頁
             all_trades.append(dict(BT.slim(tr), code=code, name=s["name"], light=tr["light"], hold=tr.get("hold")))
         off = max(0, len(bars) - KEEP_BARS)
         view = bars[off:]
@@ -202,8 +203,8 @@ def main():
     # 回測彙總
     bt = {"summary": BT.summarize(all_trades), "by_signal": BT.by_signal(all_trades), "cost_pct": round(BT.COST * 100, 3),
           "from": min((t["d"] for t in all_trades), default=None), "to": last_date,
-          "recent": sorted([t for t in all_trades if t["ok"]], key=lambda t: t["d"], reverse=True)[:60],
-          "holding": sorted([t for t in all_trades if t["ok"] and t["reason"] == "持有中"], key=lambda t: t["d"], reverse=True)}
+          "recent": sorted([t for t in all_trades if t["ok"] and t["s"] in ("da", "zhu")], key=lambda t: t["d"], reverse=True)[:60],
+          "holding": sorted([t for t in all_trades if t["ok"] and t["s"] in ("da", "zhu") and t["reason"] == "持有中"], key=lambda t: t["d"], reverse=True)}
     for t in bt["recent"] + bt["holding"]:
         t.pop("hold", None)
     print("回測：" + "；".join(f"{x['name']} {x.get('closed')}筆 勝率{x.get('win_rate')}% 平均{x.get('avg_ret')}%" for x in bt["summary"]), flush=True)
