@@ -221,6 +221,32 @@ def summarize(all_trades):
     return out
 
 
+ZHU_SIGS = ["盤整的突破", "回後買上漲", "突破前高續攻"]
+
+
+def by_signal(all_trades, keep=60):
+    """依訊號種類分組：每一種訊號「全部」和「符合條件（戒律全過／賽馬）」各算一次成績，並附最近的模擬紀錄"""
+    groups = [("da", "箱頂突破", "全部", lambda t: t["s"] == "da"),
+              ("da", "箱頂突破", "符合賽馬", lambda t: t["s"] == "da" and t["ok"])]
+    for sig in ZHU_SIGS:
+        groups.append(("zhu", sig, "全部", lambda t, sig=sig: t["s"] == "zhu" and t.get("sig") == sig))
+        groups.append(("zhu", sig, "戒律全過", lambda t, sig=sig: t["s"] == "zhu" and t.get("sig") == sig and t["ok"]))
+    out = []
+    for k, (master, sig, cond, f) in enumerate(groups):
+        ts = [t for t in all_trades if f(t)]
+        s = stats(ts)
+        good = [t for t in ts if t["light"] in ("green", "yellow")]
+        bad = [t for t in ts if t["light"] in ("orange", "red")]
+        recent = sorted(ts, key=lambda t: t["d"], reverse=True)[:keep]
+        out.append({"key": f"g{k}", "master": master, "sig": sig, "cond": cond,
+                    **{x: s.get(x) for x in ("n", "closed", "open", "win_rate", "avg_ret", "avg_win", "avg_loss",
+                                             "profit_factor", "median_days", "max_win", "max_loss")},
+                    "good": _brief(stats(good)), "bad": _brief(stats(bad)),
+                    "trades": [{x: t.get(x) for x in ("code", "name", "s", "sig", "ok", "d", "entry", "stop0",
+                                                      "exit_d", "ret", "reason")} for t in recent]})
+    return out
+
+
 def _brief(s):
     return {k: s.get(k) for k in ("closed", "win_rate", "avg_ret", "profit_factor")}
 

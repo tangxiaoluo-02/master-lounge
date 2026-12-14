@@ -247,8 +247,14 @@
 
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-top:18px">${B.summary.map(card).join("")}</div>
 
-      <section class="panel" style="margin-top:18px">
-        <div class="ph"><h2>依訊號模擬進出場紀錄</h2><span class="en">RECENT TRADES</span><span class="r">只列符合賽馬／戒律全過的</span></div>
+      ${B.by_signal ? `<section class="panel" style="margin-top:18px">
+        <div class="ph"><h2>依訊號分組的成績</h2><span class="en">BY SIGNAL</span><span class="r">點任一列，看該訊號的模擬紀錄</span></div>
+        <p class="mini" style="margin-top:0">同一位老師的不同訊號，成績可能差很多。「平均每筆」和「獲利因子」（賺的總額 ÷ 賠的總額，大於 1 才是整體賺錢）比勝率更重要。</p>
+        <div id="sigtbl"></div>
+      </section>` : ""}
+
+      <section class="panel" style="margin-top:18px" id="rsec">
+        <div class="ph"><h2>依訊號模擬進出場紀錄</h2><span class="en">RECENT TRADES</span><span class="r" id="rnote">只列符合賽馬／戒律全過的</span></div>
         <div id="rtbl"></div>
       </section>
 
@@ -262,16 +268,48 @@
           <li>⚠️ 回測是「照規則機械式操作」的成績，不代表未來，也不是投資建議。它最大的用處是：讓你用數字相信紀律。</li>
         </ul>
       </section>`;
-    table($("#rtbl"), [
+    const tradeCols = [
       { k: "code", label: "股票", f: (v, r) => stockLink(v, r.name) },
-      { k: "s", label: "方法", f: (v, r) => v === "da" ? "箱頂突破" : esc(r.sig || "朱家泓") },
+      { k: "s", label: "方法", f: (v, r) => (v === "da" ? "箱頂突破" : esc(r.sig || "朱家泓")) + (r.ok ? "" : ` <span class="bd no">${v === "da" ? "不符賽馬" : "犯戒律"}</span>`) },
       { k: "d", label: "買進日", f: v => `<span class="mono">${v}</span>` },
       { k: "entry", label: "買價", num: true, f: v => num(v) },
       { k: "stop0", label: "停損", num: true, f: v => num(v) },
       { k: "exit_d", label: "賣出日", f: v => v ? `<span class="mono">${v}</span>` : `<span class="bd mid">持有中</span>` },
       { k: "ret", label: "報酬", num: true, f: pc },
       { k: "reason", label: "出場原因" },
-    ], B.recent, { sort: "d", dir: -1, limit: 30 });
+    ];
+    table($("#rtbl"), tradeCols, B.recent, { sort: "d", dir: -1, limit: 30 });
+
+    // 依訊號分組：點一列 → 下方紀錄換成該組
+    if (B.by_signal) {
+      const G = B.by_signal, who = m => m === "da" ? "達文熙" : "朱家泓";
+      const wr = v => v === null || v === undefined ? "-" : `${v}%`;
+      table($("#sigtbl"), [
+        { k: "sig", label: "訊號", v: r => r.key, f: (v, r) => `<a href="javascript:void 0" class="pickg" data-g="${r.key}"><span class="dim">${who(r.master)}・</span>${esc(v)}</a>` },
+        { k: "cond", label: "條件", f: v => v === "全部" ? `<span class="dim">全部</span>` : `<span class="bd ok">${esc(v)}</span>` },
+        { k: "closed", label: "筆數", num: true, f: v => (v || 0).toLocaleString() },
+        { k: "win_rate", label: "勝率", num: true, f: wr },
+        { k: "avg_ret", label: "平均每筆", num: true, f: pc },
+        { k: "profit_factor", label: "獲利因子", num: true, f: v => v === null || v === undefined ? "-" : `<b class="${v >= 1 ? "up" : "down"}">${v}</b>` },
+        { k: "avg_win", label: "賺時平均", num: true, f: pc },
+        { k: "avg_loss", label: "賠時平均", num: true, f: pc },
+        { k: "gd", label: "大盤綠黃燈", num: true, v: r => r.good.avg_ret, f: (v, r) => pc(r.good.avg_ret) },
+        { k: "bd", label: "大盤橘紅燈", num: true, v: r => r.bad.avg_ret, f: (v, r) => pc(r.bad.avg_ret) },
+        { k: "median_days", label: "持有天數", num: true, f: v => v ?? "-" },
+      ], G, { limit: 50 });
+      $("#sigtbl").addEventListener("click", e => {
+        const tr = e.target.closest("tr"); if (!tr || !tr.querySelector(".pickg")) return; e.preventDefault();
+        const g = G.find(x => x.key === tr.querySelector(".pickg").dataset.g); if (!g) return;
+        $("#rsec h2").textContent = `${who(g.master)}・${g.sig}（${g.cond}）模擬紀錄`;
+        $("#rnote").innerHTML = `最近 ${g.trades.length} 筆｜<a href="javascript:void 0" id="rreset">回到預設</a>`;
+        table($("#rtbl"), tradeCols, g.trades, { sort: "d", dir: -1, limit: 30, empty: "這個訊號沒有交易紀錄" });
+        $("#rreset").addEventListener("click", () => {
+          $("#rsec h2").textContent = "依訊號模擬進出場紀錄"; $("#rnote").textContent = "只列符合賽馬／戒律全過的";
+          table($("#rtbl"), tradeCols, B.recent, { sort: "d", dir: -1, limit: 30 });
+        });
+        $("#rsec").scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
   }
 
   // ═════════════ 個股頁：過去訊號成績 ═════════════
