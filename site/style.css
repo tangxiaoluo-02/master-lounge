@@ -173,7 +173,8 @@ main { max-width: 1280px; margin: 0 auto; padding: 22px; }
 
 /* ── 手機 ── */
 @media (max-width: 980px) {
-  .g-home, .g-stock { grid-template-columns: 1fr; }
+  .g-home, .g-stock { grid-template-columns: minmax(0, 1fr); }
+  .grid > * { min-width: 0; }   /* 防止表格、K線圖把格子撐得比螢幕寬（手機會因此整頁縮小） */
   .chartwrap { height: 520px; }
 }
 @media (max-width: 640px) {

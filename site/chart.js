@@ -75,7 +75,7 @@
 
     resize() {
       const r = this.el.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1;
-      this.W = Math.max(300, r.width); this.H = Math.max(360, r.height);
+      this.W = Math.max(240, r.width); this.H = Math.max(360, r.height);
       this.canvas.width = this.W * dpr; this.canvas.height = this.H * dpr;
       this.canvas.style.width = this.W + "px"; this.canvas.style.height = this.H + "px";
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

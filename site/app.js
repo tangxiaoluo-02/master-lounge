@@ -226,7 +226,7 @@
 
       <section class="panel span2">
         <div class="ph"><h2>三師會診</h2><span class="en">CONSULTATION</span></div>
-        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
+        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))">
           ${masterBox("zhu", "朱", "朱家泓", "活用技術分析寶典・趨勢＋紀律", Z,
             [...Z.say.map(s => ["", s]), ...Z.violations.map(v => ["x", v])])}
           ${masterBox("da", "達", "達文熙", "箱子戰法・賽馬選股", D,
