@@ -248,7 +248,7 @@
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-top:18px">${B.summary.map(card).join("")}</div>
 
       <section class="panel" style="margin-top:18px">
-        <div class="ph"><h2>最近的「可進場」訊號紀錄</h2><span class="en">RECENT TRADES</span><span class="r">只列符合賽馬／戒律全過的</span></div>
+        <div class="ph"><h2>依訊號模擬進出場紀錄</h2><span class="en">RECENT TRADES</span><span class="r">只列符合賽馬／戒律全過的</span></div>
         <div id="rtbl"></div>
       </section>
 
