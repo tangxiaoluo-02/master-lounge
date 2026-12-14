@@ -200,7 +200,7 @@ def main():
             "dsig", "dv", "race", "strength", "boxpos", "to_top", "risk", "loss", "liquid"]
 
     # 回測彙總
-    bt = {"summary": BT.summarize(all_trades), "cost_pct": round(BT.COST * 100, 3),
+    bt = {"summary": BT.summarize(all_trades), "by_signal": BT.by_signal(all_trades), "cost_pct": round(BT.COST * 100, 3),
           "from": min((t["d"] for t in all_trades), default=None), "to": last_date,
           "recent": sorted([t for t in all_trades if t["ok"]], key=lambda t: t["d"], reverse=True)[:60],
           "holding": sorted([t for t in all_trades if t["ok"] and t["reason"] == "持有中"], key=lambda t: t["d"], reverse=True)}
