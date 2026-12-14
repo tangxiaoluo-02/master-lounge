@@ -84,7 +84,13 @@
 
     // ── 版面 ──
     layout() {
-      const padR = 72, padT = 44, gap = 8;
+      const padR = 72, gap = 8;
+      // 均線數值一行放不下（手機窄螢幕）就換成兩行，上方多留一行空間
+      const g = this.ctx; g.font = "11px 'JetBrains Mono', monospace";
+      const big = fmt(Math.max(...(this.h && this.h.length ? this.h : [0])), 2);
+      const need = g.measureText(`MA5 MA10 MA20 MA60 ${big} ${big} ${big} ${big}`).width + 8 + 36;
+      this.legendRows = need > this.W - padR - 8 ? 2 : 1;
+      const padT = this.legendRows === 2 ? 58 : 44;
       const usable = this.H - padT - 22;
       const mainH = Math.round(usable * 0.62), volH = Math.round(usable * 0.14), subH = usable - mainH - volH - gap * 2;
       return {
@@ -276,9 +282,13 @@
       g.textBaseline = "alphabetic";
     }
     _legend(i) {
-      const g = this.ctx; g.font = "11px 'JetBrains Mono', monospace"; let x = 8; const y = 36;
+      const g = this.ctx; g.font = "11px 'JetBrains Mono', monospace";
       const items = [["MA5", this.ma.ma5[i], COL.ma5], ["MA10", this.ma.ma10[i], COL.ma10], ["MA20", this.ma.ma20[i], COL.ma20], ["MA60", this.ma.ma60[i], COL.ma60]];
-      for (const [k, v, c] of items) { g.fillStyle = c; const t = `${k} ${fmt(v, 2)}`; g.fillText(t, x, y); x += g.measureText(t).width + 12; }
+      const two = this.legendRows === 2;   // 兩行時：MA5、MA10 一行，MA20、MA60 一行
+      items.forEach(([k, v, c], n) => {
+        if (n === 0 || (two && n === 2)) { this._lx = 8; this._ly = two ? (n ? 50 : 34) : 36; }
+        g.fillStyle = c; const t = `${k} ${fmt(v, 2)}`; g.fillText(t, this._lx, this._ly); this._lx += g.measureText(t).width + 12;
+      });
     }
     _cross(i) {
       const g = this.ctx, L = this.L, x = this.X(i);
