@@ -302,3 +302,7 @@ button.x:hover { color: var(--up); }
 @media (max-width: 980px) { .lab-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) { .halves { grid-template-columns: minmax(0, 1fr); } .lab-lb { min-width: 0; } .lab-row { flex-direction: column; gap: 4px; } }
 .tab.on .dim, .tab.on small { color: inherit; opacity: .75; }
+.cond .ch .nt { margin-left: auto; flex: 0 0 auto; }
+.cond .ch .nt + .x { margin-left: 0; }
+.cond.neg { border-color: rgba(255,61,110,.55); background: rgba(255,61,110,.07); }
+.tab.nt.on { background: var(--up); border-color: var(--up); color: #fff; box-shadow: 0 0 12px rgba(255,61,110,.45); }

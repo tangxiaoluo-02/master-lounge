@@ -118,7 +118,8 @@
     return true;
   };
   function match(conds, D, i, vbits) {
-    for (const c of conds) if (!test(c, D, i, vbits)) return false;
+    // c.not：排除開關（符合這個條件的拿掉；缺資料的筆數不算符合，所以會留下）
+    for (const c of conds) if (test(c, D, i, vbits) === !!c.not) return false;
     return true;
   }
 
@@ -169,7 +170,7 @@
           <div class="sigpick" id="sigs"></div>
 
           <div class="ph" style="margin-top:16px"><h2>② 加上條件</h2><span class="en">FILTERS</span></div>
-          <p class="mini">條件之間是「而且」。所有條件都看<b>訊號當天收盤</b>的狀態。</p>
+          <p class="mini">條件之間是「而且」。每個條件可以按「要符合」切換成「🚫 排除」（例：產業別勾航運＋排除＝不要航運股）。所有條件都看<b>訊號當天收盤</b>的狀態。</p>
           <div id="conds"></div>
           <select id="addc" class="lab-add"><option value="">＋ 加一個條件…</option>
             ${[...new Set(C.map(c => c.g))].map(g => `<optgroup label="${esc(g)}">${C.filter(c => c.g === g).map(c => `<option value="${c.k}">${esc(c.l)}</option>`).join("")}</optgroup>`).join("")}
@@ -231,7 +232,8 @@
         const opts = d.t === "bits" ? I.vbits : d.o;
         body = `<div class="tabs">${opts.map(o => `<button class="tab sm ${(c.set || []).includes(o) ? "on" : ""}" data-j="${j}" data-o="${esc(o)}">${esc(o)}</button>`).join("")}</div>`;
       }
-      return `<div class="cond"><div class="ch"><b>${esc(d.l)}</b><button class="x" data-del="${j}" title="拿掉">✕</button></div>
+      const nb = d.t === "bits" ? "" : `<button class="tab sm nt ${c.not ? "on" : ""}" data-not="${j}" title="點一下：從「要符合」改成「要排除」">${c.not ? "🚫 排除" : "要符合"}</button>`;
+      return `<div class="cond ${c.not ? "neg" : ""}"><div class="ch"><b>${c.not ? "🚫 排除：" : ""}${esc(d.l)}</b>${nb}<button class="x" data-del="${j}" title="拿掉">✕</button></div>
         <div class="cb">${body}</div>${d.h ? `<div class="mini">${esc(d.h)}</div>` : ""}</div>`;
     }
     function drawConds() {
@@ -327,6 +329,9 @@
           <td class="n">${r.d === null ? "-" : `<b class="${sign(r.d)}">${r.d > 0 ? "+" : ""}${r.d.toFixed(2)} 點</b>`}</td></tr>`).join("")}</tbody></table></div>`;
     }
     function condText(c) {
+      return (c.not ? "排除：" : "") + condText0(c);
+    }
+    function condText0(c) {
       const d = CM[c.k];
       if (d.t === "bool") return c.v ? "是" : "否";
       if (d.t === "range") return [c.min !== "" && c.min !== undefined && c.min !== null ? `≥ ${c.min}` : "", c.max !== "" && c.max !== undefined && c.max !== null ? `≤ ${c.max}` : ""].filter(Boolean).join("、") + (d.u ? " " + d.u : "");
@@ -378,6 +383,8 @@
     $("#conds").addEventListener("click", e => {
       const del = e.target.closest("[data-del]");
       if (del) { st.conds.splice(+del.dataset.del, 1); drawConds(); recalc(); return; }
+      const nt = e.target.closest("[data-not]");
+      if (nt) { const c = st.conds[+nt.dataset.not]; c.not = !c.not; drawConds(); recalc(); return; }
       const o = e.target.closest("[data-o]"); if (!o) return;
       const c = st.conds[+o.dataset.j], v = o.dataset.o;
       c.set = (c.set || []).includes(v) ? c.set.filter(x => x !== v) : [...(c.set || []), v];
