@@ -111,6 +111,7 @@
     zsig: { k: "zsig", label: "朱家泓", f: (v, r) => verdictBadge(v, r.zv), v: r => r.zsig ? (r.zv === "可進場" ? 2 : 1) : 0 },
     dsig: { k: "dsig", label: "達文熙", f: (v, r) => verdictBadge(v, r.dv) + (r.race ? ` <span class="bd ok">賽馬</span>` : ""), v: r => (r.dsig ? 2 : 0) + (r.race ? 1 : 0) },
     risk: { k: "risk", label: "停損幅度", num: true, f: v => v ? `-${v}%` : "-" },
+    ma4: { k: "ma4", label: "4線多排", f: v => v ? `<span class="bd ok">4線多排</span>` : `<span class="dim">-</span>`, v: r => r.ma4 ? 1 : 0 },
     loss: { k: "loss", label: "1張約賠", num: true, f: v => v ? `<span class="up">${v.toLocaleString()}</span>` : "-" },
   };
   const boardCols = ks => ks.map(k => BCOL[k]);
@@ -138,6 +139,7 @@
           <select id="fm"><option value="">上市＋上櫃</option><option value="TW">只看上市</option><option value="TWO">只看上櫃</option></select>
           <select id="fi"><option value="">全部族群</option>${inds.map(i => `<option>${esc(i)}</option>`).join("")}</select>
           <label><input type="checkbox" id="fl" checked> 量 ≥1000 張、股價 ≥5 元</label>
+          <label title="MA5＞MA10＞MA20＞MA60 且都往上。回測顯示朱家泓訊號加上這個條件，平均成績明顯較好"><input type="checkbox" id="f4"> 只看均線 4 線多排</label>
           <input id="fq" type="search" placeholder="名稱或代號">
           <span class="dim" id="fn"></span>
         </div>
@@ -151,7 +153,7 @@
         { k: "height", label: "箱高", num: true, f: v => v + "%" },
         { k: "to_top", label: "距箱頂", num: true, f: v => `<b>${v}%</b>` },
         { k: "stop_if", label: "突破後停損", num: true, f: v => `<span class="up">${num(v)}</span>` },
-        BCOL.strength, { k: "sec_rank", label: "族群排名", num: true }];
+        BCOL.strength, BCOL.ma4, { k: "sec_rank", label: "族群排名", num: true }];
       opt = { sort: "to_top", dir: 1, empty: "今天沒有符合條件的股票。<br>大盤走弱時，賽馬名單會變少，這是正常的：大師說沒有好球就不揮棒。" };
     } else if (tab === "zhu") {
       rows = prep.zhu.map(r => ({ ...r, market: mkOf[r.code], liquid: true }));
@@ -160,21 +162,21 @@
       opt = { sort: "ret20" };
     } else if (tab === "signal") {
       rows = board.filter(r => r.zsig || r.dsig);
-      cols = boardCols(["code", "industry", "close", "chg", "vr", "zsig", "dsig", "strength", "risk", "loss"]);
+      cols = boardCols(["code", "industry", "close", "chg", "vr", "zsig", "dsig", "ma4", "strength", "risk", "loss"]);
       opt = { sort: "zsig" };
     } else {
       rows = board;
-      cols = boardCols(["code", "industry", "close", "chg", "ret5", "ret20", "vol", "trend", "strength", "zsig", "dsig"]);
+      cols = boardCols(["code", "industry", "close", "chg", "ret5", "ret20", "vol", "trend", "ma4", "strength", "zsig", "dsig"]);
       opt = { sort: "ret20" };
     }
     const apply = () => {
-      const m = $("#fm").value, ind = $("#fi").value, liq = $("#fl").checked, q = $("#fq").value.trim();
-      const r = rows.filter(x => (!m || x.market === m) && (!ind || x.industry === ind) && (!liq || x.liquid)
+      const m = $("#fm").value, ind = $("#fi").value, liq = $("#fl").checked, only4 = $("#f4").checked, q = $("#fq").value.trim();
+      const r = rows.filter(x => (!m || x.market === m) && (!ind || x.industry === ind) && (!liq || x.liquid) && (!only4 || x.ma4)
         && (!q || x.code.startsWith(q) || (x.name || "").includes(q)));
       $("#fn").textContent = `共 ${r.length} 檔`;
       table($("#stbl"), cols, r, opt);
     };
-    ["fm", "fi", "fl"].forEach(id => $("#" + id).addEventListener("change", apply));
+    ["fm", "fi", "fl", "f4"].forEach(id => $("#" + id).addEventListener("change", apply));
     $("#fq").addEventListener("input", apply);
     apply();
   }

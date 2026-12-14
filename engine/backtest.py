@@ -10,7 +10,7 @@
 """
 
 from indicators import one_tick_below, rising, round_tick
-from masters import zhu_core, stage_of
+from masters import zhu_core, stage_of, black_break
 from structure import find_boxes, turning_points, trend_at
 import patterns as P
 
@@ -211,19 +211,8 @@ def _sig_flat_break(bars, ind, pts5, i, tp):
 
 
 def _sig_black_break(bars, ind, pts5, i, tp):
-    """11-1 第 8 種：多頭上漲一波後，大量黑K跌破前一天低點或 5 日線，3 天內大量紅K突破那根黑K的最高點"""
-    m20 = ind["ma20"][i]
-    if not m20 or bars[i]["c"] < m20 or not rising(ind["ma20"], i):
-        return False
-    for j in range(i - 3, i):
-        bj = bars[j]
-        if not (bj["c"] < bj["o"] and _vol_vs(bars, j, j - 5, j) >= 1.5):
-            continue
-        if not (bj["c"] < bars[j - 1]["l"] or (ind["ma5"][j] and bj["c"] < ind["ma5"][j])):
-            continue
-        if all(bars[k]["c"] <= bj["h"] for k in range(j + 1, i)) and bars[i]["c"] > bj["h"] and P.vol_ratio_prev(bars, i) >= 1.3:
-            return True
-    return False
+    """11-1 第 8 種：突破大量黑K（判斷寫在 masters.black_break，每日訊號共用）"""
+    return black_break(bars, ind, i)
 
 
 def _sig_ma_tangle(bars, ind, pts5, i, tp):

@@ -161,7 +161,7 @@ def main():
                       a["vol"], a["vol_ratio"], a["trend"], Z["signal"], Z["verdict"], D["signal"], D["verdict"],
                       D["race"]["pass"], a["zhang"].get("strength"), bx["pos_pct"] if bx else None,
                       r2((bx["top"] / a["close"] - 1) * 100) if bx else None,
-                      best["risk_pct"] if best else None, best["loss_per_lot_with_cost"] if best else None, liquid])
+                      best["risk_pct"] if best else None, best["loss_per_lot_with_cost"] if best else None, liquid, a["ma4"]])
         if not liquid:
             continue
         # 準備名單：快突破的賽馬箱子（達文熙：好機會要先準備）
@@ -170,12 +170,12 @@ def main():
             prep_da.append({"code": code, "name": s["name"], "industry": s["industry"], "close": a["close"],
                             "chg_pct": a["chg_pct"], "top": bx["top"], "bot": bx["bot"], "height": bx["height_pct"],
                             "to_top": r2((bx["top"] / a["close"] - 1) * 100), "stop_if": stop,
-                            "strength": a["zhang"].get("strength"), "sec_rank": rel.get("sec_rank"), "trend": a["trend"]})
+                            "strength": a["zhang"].get("strength"), "sec_rank": rel.get("sec_rank"), "trend": a["trend"], "ma4": a["ma4"]})
         # 朱家泓觀察：多頭架構還在，等回檔後再上漲
         if Z["verdict"] == "觀察":
             prep_zhu.append({"code": code, "name": s["name"], "industry": s["industry"], "close": a["close"],
                              "chg_pct": a["chg_pct"], "ret20": rel["ret20"], "ma_text": a["ma_text"],
-                             "stage": a["stage"], "strength": a["zhang"].get("strength"), "sec_rank": rel.get("sec_rank")})
+                             "stage": a["stage"], "strength": a["zhang"].get("strength"), "sec_rank": rel.get("sec_rank"), "ma4": a["ma4"]})
         zs, ds = a["zhu"]["signal"], a["da"]["signal"]
         if zs or ds:
             best = None
@@ -189,16 +189,17 @@ def main():
                         "plan": a["zhu"]["plan"]},
                 "da": {"signal": ds, "verdict": a["da"]["verdict"], "race": a["da"]["race"]["pass"], "plan": a["da"]["plan"]},
                 "strength": a["zhang"].get("strength"), "sec_rank": rel.get("sec_rank"),
-                "summary": a["summary"],
+                "summary": a["summary"], "ma4": a["ma4"],
                 "score": (2 if a["zhu"]["verdict"] == "可進場" else 0) + (2 if a["da"]["verdict"] == "可進場" else 0)
                          + (1 if a["zhang"].get("strength") == "強勢" else 0)
-                         + (1 if (rel.get("sec_rank") or 99) <= 3 else 0),
+                         + (1 if (rel.get("sec_rank") or 99) <= 3 else 0)
+                         + (1 if a["ma4"] else 0),          # 回測：加上均線 4 線多排，成績明顯較好
             })
     screen.sort(key=lambda x: (-x["score"], -(x["vol_ratio"] or 0)))
     prep_da.sort(key=lambda x: x["to_top"])
     prep_zhu.sort(key=lambda x: -(x["ret20"] or 0))
     cols = ["code", "name", "industry", "market", "close", "chg", "ret5", "ret20", "vol", "vr", "trend", "zsig", "zv",
-            "dsig", "dv", "race", "strength", "boxpos", "to_top", "risk", "loss", "liquid"]
+            "dsig", "dv", "race", "strength", "boxpos", "to_top", "risk", "loss", "liquid", "ma4"]
 
     # 回測彙總
     bt = {"summary": BT.summarize(all_trades), "by_signal": BT.by_signal(all_trades), "cost_pct": round(BT.COST * 100, 3),
