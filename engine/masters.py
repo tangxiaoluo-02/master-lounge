@@ -313,6 +313,17 @@ def analyze_stock(bars, ind, market=None, rel=None):
             zj["say"].append("雖然也在跌，但跌得比大盤和同族群少，相對抗跌（漲時重勢，跌時重質）。")
         elif weak:
             zj["say"].append("比大盤弱、也比同族群弱。如果手上有這檔，問問自己：「當初買進的理由還在嗎？」")
+        # 張捷看的是近 20 天；今天單日大漲大跌（±5% 以上）時補一句，避免和今天的表現對不上
+        day = P.chg(bars, i) * 100
+        if abs(day) >= 5:
+            word = "大跌" if day < 0 else "大漲"
+            if (day < 0 and strong) or (day > 0 and weak):
+                turn = f"和上面「近 20 天{'相對強' if strong else '相對弱'}」的判斷方向相反；如果接下來幾天延續，相對強弱可能會翻轉。"
+            elif strong or weak:
+                turn = f"方向和「近 20 天{'相對強' if strong else '相對弱'}」一致，強弱的差距可能會再拉大。"
+            else:
+                turn = f"可能是轉{'弱' if day < 0 else '強'}的開始，接下來幾天要觀察能不能{'止跌' if day < 0 else '延續'}。"
+            zj["say"].append(f"⚠️ 今天單日{word} {day:+.1f}%：以上是看近 20 天，今天這一根{turn}")
     zj["say"].append("提醒：張捷重視產業與基本面（新產品、新市場、寡占、高成長、國際大客戶，有 3 項才及格），這部分要自己再查。")
 
     # ═════════ 會客室總評 ═════════
