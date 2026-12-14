@@ -95,6 +95,7 @@
     };
 
     app.innerHTML = `
+    <div id="labhome"></div>
     <div class="grid g-home">
       <section class="panel">
         <div class="ph"><h2>大盤燈號</h2><span class="en">MARKET SIGNAL</span><span class="r mono">${esc(M.date)}</span></div>
@@ -154,6 +155,7 @@
       document.querySelectorAll("#ftabs .tab").forEach(t => t.classList.remove("on")); b.classList.add("on"); draw(b.dataset.f);
     });
     draw("all");
+    if (window.ML.onHome) window.ML.onHome();     // lab.js：我的策略今天符合
   }
 
   function vBadge(who, sig, verdict) {

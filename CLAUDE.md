@@ -33,12 +33,12 @@ GitHub 上的 `main` 就是**正本**，網站永遠以它為準。
 ## 🏗️ 架構與檔案
 | 位置 | 用途 |
 |---|---|
-| `engine/`（純標準庫 Python） | `data_sources.py` 股票清單＋產業別（TWSE/TPEx OpenAPI）＋Yahoo 3 年日K；`indicators.py` 均線/KD/MACD/RSI；`structure.py` 轉折波＋箱子；`patterns.py` K線型態；`masters.py` 三師會診（`zhu_core()` 回測與每日共用）；`run.py` 全市場輸出 JSON 到 `site/data/`；`backtest.py` 訊號回測；`validate_book.py` 用書中範例驗證箱子；`build_cards.py` 產生 `site/cards.json` |
-| `site/` | 純靜態網頁：`index.html`、`style.css`、`chart.js`（自製 canvas K 線）、`app.js`、`pages.js`、`dojo.js`（紀律道場）、`cards.json` |
+| `engine/`（純標準庫 Python） | `data_sources.py` 股票清單＋產業別（TWSE/TPEx OpenAPI）＋Yahoo 3 年日K；`indicators.py` 均線/KD/MACD/RSI；`structure.py` 轉折波＋箱子；`patterns.py` K線型態；`masters.py` 三師會診（`zhu_core()` 回測與每日共用）；`run.py` 全市場輸出 JSON 到 `site/data/`；`backtest.py` 訊號回測；`validate_book.py` 用書中範例驗證箱子；`build_cards.py` 產生 `site/cards.json`；`lab.py` 策略實驗室事件庫（每筆訊號當天的特徵＋4 種出場結果、布林特徵、🧪布林壓縮突破）輸出 `site/data/lab/`（index.json＋每種訊號一個 s{k}.json）與 `lab_today.json` |
+| `site/` | 純靜態網頁：`index.html`、`style.css`、`chart.js`（自製 canvas K 線）、`app.js`、`pages.js`、`dojo.js`（紀律道場）、`lab.js`（策略實驗室；策略存 localStorage `ml_lab_v1`，首頁「我的策略今天符合」）、`cards.json` |
 | `site/data/` | 每日產生的資料（約 33MB），**不進 git**（.gitignore） |
 | `.github/workflows/daily.yml` | 每交易日台灣 16:00、19:30 自動跑；push main 也會跑；產生資料後直接發佈 Pages（build_type=workflow） |
 
-頁面路由：`#/`戰情室、`#/s/代號` 個股會診、`#/sectors`、`#/sector/名稱`、`#/screen` 選股、`#/backtest` 回測、`#/cards` 心法卡、`#/dojo` 紀律道場。
+頁面路由：`#/`戰情室、`#/s/代號` 個股會診、`#/sectors`、`#/sector/名稱`、`#/screen` 選股、`#/backtest` 回測、`#/cards` 心法卡、`#/dojo` 紀律道場、`#/lab` 策略實驗室。
 
 ## 🔐 安全規則（不可違反）
 - 密語、token、投資管家的網址與資料**絕不寫進任何檔案或推上 GitHub**
