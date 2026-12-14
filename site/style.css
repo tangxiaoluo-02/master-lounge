@@ -260,3 +260,15 @@ a.tab { display: inline-block; }
 #sigtbl .pickg { color: var(--txt); } #sigtbl .pickg:hover { color: var(--cyan); }
 #rsec { scroll-margin-top: 90px; }
 @media (max-width: 640px) { #rsec { scroll-margin-top: 150px; } }
+.sigcards { display: none; }
+@media (max-width: 640px) {
+  #sigtbl { display: none; }
+  .sigcards { display: flex; flex-direction: column; gap: 10px; }
+  .sigc { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255,255,255,.03); cursor: pointer; }
+  .sigc-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 15px; }
+  .sigc-k { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0 8px; }
+  .sigc-k small { display: block; color: var(--dim); font-size: 11px; }
+  .sigc-k b { font-family: var(--mono); font-size: 16px; }
+  .sigc-f { font-size: 12px; color: var(--dim); line-height: 1.7; }
+  .sigc-go { margin-top: 6px; font-size: 12px; color: var(--cyan); text-align: right; }
+}

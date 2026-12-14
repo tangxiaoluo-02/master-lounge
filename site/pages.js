@@ -250,7 +250,7 @@
       ${B.by_signal ? `<section class="panel" style="margin-top:18px">
         <div class="ph"><h2>依訊號分組的成績</h2><span class="en">BY SIGNAL</span><span class="r">點任一列，看該訊號的模擬紀錄</span></div>
         <p class="mini" style="margin-top:0">同一位老師的不同訊號，成績可能差很多。「平均每筆」和「獲利因子」（賺的總額 ÷ 賠的總額，大於 1 才是整體賺錢）比勝率更重要。</p>
-        <div id="sigtbl"></div>
+        <div id="sigtbl"></div><div id="sigcards" class="sigcards"></div>
       </section>` : ""}
 
       <section class="panel" style="margin-top:18px" id="rsec">
@@ -297,9 +297,24 @@
         { k: "bd", label: "大盤橘紅燈", num: true, v: r => r.bad.avg_ret, f: (v, r) => pc(r.bad.avg_ret) },
         { k: "median_days", label: "持有天數", num: true, f: v => v ?? "-" },
       ], G, { limit: 50 });
-      $("#sigtbl").addEventListener("click", e => {
-        const tr = e.target.closest("tr"); if (!tr || !tr.querySelector(".pickg")) return; e.preventDefault();
-        const g = G.find(x => x.key === tr.querySelector(".pickg").dataset.g); if (!g) return;
+      // 手機版：每個訊號一張卡片
+      $("#sigcards").innerHTML = G.map(g => `<div class="sigc" data-g="${g.key}">
+          <div class="sigc-h"><span><span class="dim">${who(g.master)}・</span><b>${esc(g.sig)}</b></span>
+            ${g.cond === "全部" ? `<span class="bd no">全部</span>` : `<span class="bd ok">${esc(g.cond)}</span>`}</div>
+          <div class="sigc-k">
+            <div><small>筆數</small><b>${(g.closed || 0).toLocaleString()}</b></div>
+            <div><small>勝率</small><b>${wr(g.win_rate)}</b></div>
+            <div><small>平均每筆</small><b>${pc(g.avg_ret)}</b></div>
+            <div><small>獲利因子</small><b class="${(g.profit_factor ?? 0) >= 1 ? "up" : "down"}">${g.profit_factor ?? "-"}</b></div>
+          </div>
+          <div class="sigc-f">賺時 ${pc(g.avg_win)}・賠時 ${pc(g.avg_loss)}｜大盤綠黃燈 ${pc(g.good.avg_ret)}・橘紅燈 ${pc(g.bad.avg_ret)}
+            ${(g.closed || 0) < 100 ? `<br><span style="color:var(--gold)">⚠ 筆數少於 100，成績容易是運氣</span>` : ""}</div>
+          <div class="sigc-go">看模擬紀錄 ›</div>
+        </div>`).join("");
+      const pick = e => {
+        const el = e.target.closest(".pickg, .sigc") || (e.target.closest("tr") && e.target.closest("tr").querySelector(".pickg"));
+        if (!el) return; e.preventDefault();
+        const g = G.find(x => x.key === el.dataset.g); if (!g) return;
         $("#rsec h2").textContent = `${who(g.master)}・${g.sig}（${g.cond}）模擬紀錄`;
         $("#rnote").innerHTML = `最近 ${g.trades.length} 筆｜<a href="javascript:void 0" id="rreset">回到預設</a>`;
         table($("#rtbl"), tradeCols, g.trades, { sort: "d", dir: -1, limit: 30, empty: "這個訊號沒有交易紀錄" });
@@ -308,7 +323,8 @@
           table($("#rtbl"), tradeCols, B.recent, { sort: "d", dir: -1, limit: 30 });
         });
         $("#rsec").scrollIntoView({ behavior: "smooth", block: "start" });
-      });
+      };
+      $("#sigtbl").addEventListener("click", pick); $("#sigcards").addEventListener("click", pick);
     }
   }
 
