@@ -294,7 +294,7 @@
 
     // 依訊號分組：上方切換條件，點一列 → 下方紀錄換成該組
     if (B.by_signal) {
-      const G = B.by_signal, who = m => m === "da" ? "達文熙" : "朱家泓";
+      const G = B.by_signal, who = m => ({ da: "達文熙", bb: "布林" })[m] || "朱家泓";
       const wr = v => v === null || v === undefined ? "-" : `${v}%`;
       const NOTE = { "突破前高續攻": "（程式自訂）" };
       const name = g => `<span class="dim">${who(g.master)}・</span>${g.exp ? "🧪" : ""}<b>${esc(g.sig)}</b><span class="dim">${NOTE[g.sig] || ""}</span>`;

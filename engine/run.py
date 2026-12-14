@@ -22,6 +22,7 @@ from indicators import compute_all
 from masters import analyze_stock, analyze_market, r2
 from indicators import one_tick_below
 import backtest as BT
+import lab as LAB
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "site", "data")
@@ -117,6 +118,7 @@ def main():
             in_sec_rank[code] = (k, len(rows))
 
     # 5. 個股會診＋輸出
+    lab = LAB.Lab(tw_bars)
     index, screen, board, prep_da, prep_zhu, all_trades = [], [], [], [], [], []
     for code, (s, bars) in hist.items():
         ind = compute_all(bars)
@@ -131,8 +133,17 @@ def main():
         except Exception as e:
             print(f"  分析失敗 {code}: {e}", file=sys.stderr)
             continue
-        trades = BT.backtest_da(bars, a["_breakouts"], a["_boxes"], light_of, ind) + BT.backtest_zhu(bars, ind, a["_pts5"], light_of)
-        exp_trades = BT.backtest_zhu_exp(bars, ind, a["_pts5"], light_of) + BT.backtest_da_bottom(bars, ind, a["_boxes"], light_of)
+        # last=True：連今天的訊號也算出來（給實驗室「今日符合」），今天的訊號不進回測統計
+        F = LAB.bb_feats(bars, ind)
+        trades = BT.backtest_da(bars, a["_breakouts"], a["_boxes"], light_of, ind, last=True) + BT.backtest_zhu(bars, ind, a["_pts5"], light_of, last=True)
+        exp_trades = (BT.backtest_zhu_exp(bars, ind, a["_pts5"], light_of, last=True) + BT.backtest_da_bottom(bars, ind, a["_boxes"], light_of, last=True)
+                      + LAB.backtest_bb(bars, ind, a["_pts5"], light_of, F, last=True))
+        fresh = bars[-1]["d"] == last_date
+        lab.collect(s, bars, ind)
+        for tr in trades + exp_trades:
+            lab.add(s, bars, ind, F, a["_pts5"], tr, fresh)
+        trades = [t for t in trades if t["si"] < len(bars) - 1]
+        exp_trades = [t for t in exp_trades if t["si"] < len(bars) - 1]
         for tr in trades + exp_trades:   # 試驗訊號只進回測統計，不放進個股頁
             all_trades.append(dict(BT.slim(tr), code=code, name=s["name"], light=tr["light"], hold=tr.get("hold")))
         off = max(0, len(bars) - KEEP_BARS)
@@ -213,7 +224,14 @@ def main():
 
     meta = {"updated": datetime.now(TW).strftime("%Y-%m-%d %H:%M"), "trade_date": last_date,
             "n_stocks": len(index), "n_failed": len(failed), "seconds": int(time.time() - t0)}
-    for name, obj in (("market", {"market": market, "sectors": sec_stats}), ("screen", screen),
+    lab.finalize()
+    lab_index, lab_files, lab_today = lab.dump(meta["updated"], last_date)
+    os.makedirs(os.path.join(OUT, "lab"), exist_ok=True)
+    for k, obj in lab_files.items():
+        with open(os.path.join(OUT, "lab", f"s{k}.json"), "w", encoding="utf-8") as f:
+            json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+    print(f"實驗室事件庫：{lab_index['n']} 筆，今日訊號 {len(lab_today['rows'])} 筆", flush=True)
+    for name, obj in (("lab/index", lab_index), ("lab_today", lab_today), ("market", {"market": market, "sectors": sec_stats}), ("screen", screen),
                       ("index", index), ("meta", meta), ("board", {"cols": cols, "rows": board}),
                       ("prep", {"da": prep_da, "zhu": prep_zhu}), ("backtest", bt)):
         with open(os.path.join(OUT, f"{name}.json"), "w", encoding="utf-8") as f:

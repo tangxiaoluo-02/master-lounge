@@ -60,7 +60,7 @@ def _open(tr, bars):
                "ret": round((bars[n]["c"] / tr["entry"] - 1 - COST) * 100, 2), "days": n - tr["i"]})
 
 
-def backtest_da(bars, breakouts, boxes, light_of, ind):
+def backtest_da(bars, breakouts, boxes, light_of, ind, last=False):
     """達文熙：收紅K突破箱頂 → 隔天買進（隔天開低、整天站不回箱頂就不買）
     停損＝箱頂往下一檔；之後每當新箱子的箱底確立，停損上移到「新箱底往下一檔」"""
     trades = []
@@ -71,13 +71,20 @@ def backtest_da(bars, breakouts, boxes, light_of, ind):
     n = len(bars)
     for x in breakouts:
         i = x["i"]
-        if i < WARMUP or i <= busy_until or i >= n - 1 or not liquid(bars[i]):
+        if i < WARMUP or i <= busy_until or i > n - 1 or not liquid(bars[i]):
+            continue
+        if i == n - 1:                               # 今天剛突破：明天才知道能不能買（只給實驗室「今日符合」用）
+            if last:
+                trades.append({"s": "da", "si": i, "i": i, "d": bars[i]["d"], "entry": x["box_top"], "stop": x["stop"],
+                               "stop0": x["stop"], "ok": race_at(bars, i, x["box_top"], x["box_bot"]), "today": True,
+                               "light": light_of(bars[i]["d"]), "ma4": ma4_at(ind, i), "bh": _bh(x["box_top"], x["box_bot"])})
             continue
         nb = bars[i + 1]
         if nb["h"] < x["box_top"]:                   # 隔天整天站不回箱頂 → 書上說不能買
             continue
         entry = nb["o"] if nb["o"] >= x["box_top"] else x["box_top"]
-        tr = {"s": "da", "i": i + 1, "d": nb["d"], "entry": entry, "stop": x["stop"], "stop0": x["stop"],
+        tr = {"s": "da", "si": i, "i": i + 1, "d": nb["d"], "entry": entry, "stop": x["stop"], "stop0": x["stop"],
+              "bh": _bh(x["box_top"], x["box_bot"]),
               "ok": race_at(bars, i, x["box_top"], x["box_bot"]), "light": light_of(bars[i]["d"]), "ma4": ma4_at(ind, i)}
         for j in range(i + 1, n):
             if bars[j]["c"] < tr["stop"]:
@@ -90,6 +97,10 @@ def backtest_da(bars, breakouts, boxes, light_of, ind):
         trades.append(tr)
         busy_until = tr["exit_i"] if tr["exit_i"] is not None else n
     return trades
+
+
+def _bh(top, bot):
+    return round((top / bot - 1) * 100, 1) if bot else None
 
 
 def ma4_at(ind, i):
@@ -124,7 +135,7 @@ def _zhu_exit(tr, bars, ma5, pts5, h_conf, i):
     _open(tr, bars)
 
 
-def backtest_zhu(bars, ind, pts5, light_of):
+def backtest_zhu(bars, ind, pts5, light_of, last=False):
     """朱家泓：進場訊號＝當天收盤；出場依「短線獲利方程式」
     1 收盤跌破停損　2 出現頭頭低　3 獲利 10% 以上收盤跌破 5 日線　4 獲利 20% 以上出現高檔長黑反轉"""
     trades = []
@@ -135,7 +146,8 @@ def backtest_zhu(bars, ind, pts5, light_of):
         if p["t"] == "H":
             h_conf[p["c"]] = p
     i = WARMUP
-    while i < n - 1:
+    end = n if last else n - 1                       # last：連今天的訊號也算（實驗室「今日符合」用）
+    while i < end:
         b, pb = bars[i], bars[i - 1]
         if not (b["c"] > b["o"] and (b["c"] - b["o"]) / pb["c"] >= 0.02 and b["c"] > pb["h"]
                 and ma5[i] and b["c"] > ma5[i] and liquid(b)):
@@ -145,8 +157,8 @@ def backtest_zhu(bars, ind, pts5, light_of):
         if not z["signal"]:
             i += 1
             continue
-        tr = {"s": "zhu", "i": i, "d": b["d"], "entry": b["c"], "stop": z["stop"], "stop0": z["stop"],
-              "ok": not z["violations"], "sig": z["signal"], "light": light_of(b["d"]), "ma4": ma4_at(ind, i)}
+        tr = {"s": "zhu", "si": i, "i": i, "d": b["d"], "entry": b["c"], "stop": z["stop"], "stop0": z["stop"],
+              "ok": not z["violations"], "viol": z["violations"], "sig": z["signal"], "light": light_of(b["d"]), "ma4": ma4_at(ind, i)}
         _zhu_exit(tr, bars, ma5, pts5, h_conf, i)
         trades.append(tr)
         i = tr["exit_i"] + 1 if tr["exit_i"] is not None else n
@@ -247,7 +259,7 @@ EXP_ZHU = [("強勢回檔續攻", _sig_strong_pullback), ("K線橫盤突破", _s
 BREAKOUT_TYPE = {"K線橫盤突破", "均線糾結突破", "假跌破真上漲"}     # 屬於「突破盤整」，戒律 7（盤整區內勿進場）不適用
 
 
-def backtest_zhu_exp(bars, ind, pts5, light_of):
+def backtest_zhu_exp(bars, ind, pts5, light_of, last=False):
     """朱家泓書中其他進場位置（試驗）：進場條件＝書中進場K線（實體紅K≥2%、收盤站上 5 日線、突破昨高），
     加上各位置的條件；停損、出場、戒律都和三種主要訊號相同"""
     trades = []
@@ -255,7 +267,7 @@ def backtest_zhu_exp(bars, ind, pts5, light_of):
     n = len(bars)
     h_conf = {p["c"]: p for p in pts5 if p["t"] == "H"}
     busy = {name: -1 for name, _ in EXP_ZHU}
-    for i in range(WARMUP, n - 1):
+    for i in range(WARMUP, n if last else n - 1):
         b, pb = bars[i], bars[i - 1]
         if not (b["c"] > b["o"] and (b["c"] - b["o"]) / pb["c"] >= 0.02 and b["c"] > pb["h"]
                 and ma5[i] and b["c"] > ma5[i] and liquid(b)):
@@ -277,15 +289,15 @@ def backtest_zhu_exp(bars, ind, pts5, light_of):
             if kd_down and not any("短線守則 9" in v for v in viol):
                 viol.append("KD 的 K 值往下（短線守則 9）")
             stop = _zhu_stop(bars, pts5, i)
-            tr = {"s": "zhu_x", "i": i, "d": b["d"], "entry": b["c"], "stop": stop, "stop0": stop,
-                  "ok": not viol, "sig": name, "light": light_of(b["d"]), "ma4": ma4_at(ind, i)}
+            tr = {"s": "zhu_x", "si": i, "i": i, "d": b["d"], "entry": b["c"], "stop": stop, "stop0": stop,
+                  "ok": not viol, "viol": viol, "sig": name, "light": light_of(b["d"]), "ma4": ma4_at(ind, i)}
             _zhu_exit(tr, bars, ma5, pts5, h_conf, i)
             trades.append(tr)
             busy[name] = tr["exit_i"] if tr["exit_i"] is not None else n
     return trades
 
 
-def backtest_da_bottom(bars, ind, boxes, light_of):
+def backtest_da_bottom(bars, ind, boxes, light_of, last=False):
     """達文熙「箱底反彈」（試驗）：箱子還在時，開盤在箱底附近（3% 內）、出現轉強K線組合的紅K → 當天收盤買；
     停損＝這根紅K的開盤價；之後新箱底確立就上移停損（和箱頂突破相同）"""
     trades = []
@@ -293,7 +305,7 @@ def backtest_da_bottom(bars, ind, boxes, light_of):
     for bx in boxes:
         new_bot[bx["made"]] = max(new_bot.get(bx["made"], 0), bx["bot0"])
     n, busy = len(bars), -1
-    for i in range(WARMUP, n - 1):
+    for i in range(WARMUP, n if last else n - 1):
         b = bars[i]
         if i <= busy or not (b["c"] > b["o"] and liquid(b)):
             continue
@@ -301,7 +313,8 @@ def backtest_da_bottom(bars, ind, boxes, light_of):
         if not box or b["o"] > box["bot0"] * 1.03 or b["c"] >= box["top"] or not P.bullish_reversal(bars, i):
             continue
         stop = b["o"] if b["o"] < b["c"] else one_tick_below(b["c"])
-        tr = {"s": "da_x", "i": i, "d": b["d"], "entry": b["c"], "stop": stop, "stop0": stop, "sig": "箱底反彈",
+        tr = {"s": "da_x", "si": i, "i": i, "d": b["d"], "entry": b["c"], "stop": stop, "stop0": stop, "sig": "箱底反彈",
+              "bh": _bh(box["top"], box["bot0"]),
               "ok": race_at(bars, i, box["top"], box["bot0"]), "light": light_of(b["d"]), "ma4": ma4_at(ind, i)}
         for j in range(i + 1, n):
             if bars[j]["c"] < tr["stop"]:
@@ -398,16 +411,16 @@ def summarize(all_trades):
 
 SIGNALS = [("da", "箱頂突破", False), ("da_x", "箱底反彈", True),
            ("zhu", "盤整的突破", False), ("zhu", "回後買上漲", False), ("zhu", "突破前高續攻", False)] + \
-          [("zhu_x", name, True) for name, _ in EXP_ZHU]
+          [("zhu_x", name, True) for name, _ in EXP_ZHU] + [("bb", "布林壓縮突破", True)]
 
 
 def by_signal(all_trades, keep=60):
     """依訊號種類分組；每種訊號分三種條件：全部／符合條件（戒律全過、賽馬）／符合條件＋均線 4 線多排"""
     out = []
     for k, (s, sig, exp) in enumerate(SIGNALS):
-        master = "da" if s.startswith("da") else "zhu"
+        master = "da" if s.startswith("da") else "bb" if s == "bb" else "zhu"
         base = [t for t in all_trades if t["s"] == s and (s == "da" or t.get("sig") == sig)]
-        okname = "符合賽馬" if master == "da" else "戒律全過"
+        okname = {"da": "符合賽馬", "bb": "帶量突破"}.get(master, "戒律全過")
         for c, (cond, f) in enumerate([("全部", lambda t: True), (okname, lambda t: t["ok"]),
                                        (okname + "＋4線多排", lambda t: t["ok"] and t.get("ma4"))]):
             ts = [t for t in base if f(t)]
