@@ -63,18 +63,18 @@
     { g: "位置", k: "hi", l: "距離一年最高點", t: "range", u: "%", h: "0＝正在創一年新高；-20＝比最高點低 20%" },
     { g: "位置", k: "stg", l: "從近半年低點已經漲了", t: "range", u: "%", h: "25% 以下約是初升段、25～70% 主升段、70% 以上末升段" },
     { g: "位置", k: "bh", l: "箱子高度", t: "range", u: "%", h: "只有達文熙的訊號有這一項" },
-    { g: "指標", k: "kk", l: "KD 的 K 值", t: "range" },
-    { g: "指標", k: "rsi", l: "RSI（12 日）", t: "range" },
+    { g: "指標", k: "kk", lim: [0, 100], l: "KD 的 K 值", t: "range" },
+    { g: "指標", k: "rsi", lim: [0, 100], l: "RSI（12 日）", t: "range" },
     { g: "指標", k: "mc", l: "MACD 柱狀體在零軸上", t: "bool" },
     { g: "相對強弱", k: "rel", l: "近 20 日比大盤強多少（張捷）", t: "range", u: "%" },
     { g: "相對強弱", k: "r20", l: "近 20 日漲跌", t: "range", u: "%" },
     { g: "相對強弱", k: "sr", l: "所屬族群的強弱排名", t: "range", u: "名", h: "1＝近 20 日最強的族群" },
     { g: "相對強弱", k: "m70", l: "近 70 日漲跌（動能）", t: "range", u: "%" },
-    { g: "相對強弱", k: "m70r", l: "70 日動能在全市場的排名", t: "range", h: "0～100，100＝全市場最強。FinLab 文章裡最有效的選股因子" },
+    { g: "相對強弱", k: "m70r", lim: [0, 100], l: "70 日動能在全市場的排名", t: "range", h: "0～100，100＝全市場最強。FinLab 文章裡最有效的選股因子" },
     { g: "布林通道", k: "bw", l: "布林帶寬（通道寬度÷中軌）", t: "range", u: "%" },
-    { g: "布林通道", k: "bwp", l: "帶寬在自己近 120 日的位置", t: "range", h: "0＝近半年最窄、100＝最寬；50 以下就是 FinLab 定義的「擠壓」" },
-    { g: "布林通道", k: "sqd", l: "訊號前已「連續」擠壓幾天", t: "range", u: "天", h: "擠壓＝帶寬低於自己近 120 日中位數（FinLab）" },
-    { g: "布林通道", k: "sq6", l: "訊號前 60 天裡有幾天在擠壓", t: "range", u: "天", h: "60 個交易日 ≈ 3 個月。例如 ≥ 48 天＝這 3 個月有 8 成時間在壓縮（偶爾鬆一下也算）" },
+    { g: "布林通道", k: "bwp", lim: [0, 100], l: "帶寬在自己近 120 日的位置", t: "range", h: "0＝近半年最窄、100＝最寬；50 以下就是 FinLab 定義的「擠壓」" },
+    { g: "布林通道", k: "sqd", l: "訊號前已「連續」擠壓幾天", t: "range", u: "天", lim: [0, null], h: "擠壓＝帶寬低於自己近 120 日中位數（FinLab）。想要「連續壓縮 3 個月以上」就用這個，例如 ≥ 60 天（中間只要鬆一天就重新算，比較嚴格）" },
+    { g: "布林通道", k: "sq6", l: "訊號前 60 天裡有幾天在擠壓", t: "range", u: "天", lim: [0, 60], h: "只看最近 60 個交易日（≈ 3 個月），所以最多 60 天。例如 ≥ 48 天＝這 3 個月有 8 成時間在壓縮（偶爾鬆一下也算）。想看超過 3 個月，改用「連續擠壓幾天」" },
     { g: "布林通道", k: "bwl", l: "前 5 天內帶寬創 60 日新低", t: "bool", h: "OP凱文：Bwidth 創 3 個月新低＝壓縮到極致" },
     { g: "布林通道", k: "pb", l: "%b（股價在通道裡的位置）", t: "range", h: "0＝下軌、50＝中軌、100＝上軌，超過 100＝收在上軌之上" },
     { g: "布林通道", k: "ex", l: "通道開口張開（喇叭口）", t: "bool", h: "上軌往上、下軌往下" },
@@ -223,6 +223,16 @@
       $("#sigs").innerHTML = I.sigs.map((sg, k) => `<button class="tab ${st.sigs.includes(sigKey(sg)) ? "on" : ""}" data-k="${esc(sigKey(sg))}">
         <span class="dim">${WHO[sg[0]]}・</span>${esc(sigName(sg))} <small class="mono">${I.counts[k].toLocaleString()}</small></button>`).join("");
     }
+    function limWarn(c) {   // 數字超出可能的範圍 → 提醒（例：60 天裡最多 60 天）
+      const d = CM[c.k];
+      if (d.t !== "range") return "";
+      const [lo, hi] = d.lim || [null, null];
+      const mn = c.min === "" || c.min == null ? null : +c.min, mx = c.max === "" || c.max == null ? null : +c.max;
+      if (hi !== null && mn !== null && mn > hi) return `⚠ 這一項最多只有 ${hi}，設「≥ ${mn}」不會有任何股票符合`;
+      if (lo !== null && mx !== null && mx < lo) return `⚠ 這一項最小是 ${lo}，設「≤ ${mx}」不會有任何股票符合`;
+      if (mn !== null && mx !== null && mn > mx) return "⚠ 最小值比最大值還大，不會有任何股票符合";
+      return "";
+    }
     function condRow(c, j) {
       const d = CM[c.k];
       let body = "";
@@ -234,7 +244,7 @@
       }
       const nb = d.t === "bits" ? "" : `<button class="tab sm nt ${c.not ? "on" : ""}" data-not="${j}" title="點一下：從「要符合」改成「要排除」">${c.not ? "🚫 排除" : "要符合"}</button>`;
       return `<div class="cond ${c.not ? "neg" : ""}"><div class="ch"><b>${c.not ? "🚫 排除：" : ""}${esc(d.l)}</b>${nb}<button class="x" data-del="${j}" title="拿掉">✕</button></div>
-        <div class="cb">${body}</div>${d.h ? `<div class="mini">${esc(d.h)}</div>` : ""}</div>`;
+        <div class="cb">${body}</div><div class="cwarn" data-w="${j}">${limWarn(c)}</div>${d.h ? `<div class="mini">${esc(d.h)}</div>` : ""}</div>`;
     }
     function drawConds() {
       $("#conds").innerHTML = st.conds.length ? st.conds.map(condRow).join("") : `<p class="mini dim">（還沒有條件：就是「訊號出現就買」的成績）</p>`;
@@ -310,8 +320,8 @@
           ${kpi("賺的時候平均", s.aw, b.aw, fp, true)}
           ${kpi("賠的時候平均", s.al, b.al, fp, true)}
         </div>
-        <p class="mini">▲▼ 是和「同樣訊號、不加任何條件」（${b.closed.toLocaleString()} 筆、平均 ${b.avg === undefined ? "-" : fp(b.avg)}、獲利因子 ${b.pf?.toFixed(2) ?? "-"}）比較。
-          持有天數中位數 ${s.md} 天${s.n > s.closed ? `；另有 ${s.n - s.closed} 筆還持有中，沒算進成績` : ""}。獲利因子＝總賺÷總賠，大於 1 才是賺錢的方法。</p>
+        <p class="mini">▲▼ 是和「同樣訊號、不加任何條件」比較：▲＝數字比較大、▼＝比較小；<span class="up">紅色＝變好</span>、<span class="down">綠色＝變差</span>（台股習慣）。
+          注意「賠的時候平均」是負數，▲ 代表賠得比較少，所以是紅色（變好）。<br>比較基準（${b.closed.toLocaleString()} 筆、平均 ${b.avg === undefined ? "-" : fp(b.avg)}、獲利因子 ${b.pf?.toFixed(2) ?? "-"}）。持有天數中位數 ${s.md} 天${s.n > s.closed ? `；另有 ${s.n - s.closed} 筆還持有中，沒算進成績` : ""}。獲利因子＝總賺÷總賠，大於 1 才是賺錢的方法。</p>
         ${warn.length ? `<div class="lab-warn">${warn.map(w => `⚠ ${esc(w)}`).join("<br>")}</div>` : ""}
         ${mid >= 2 ? `<div class="halves">${half("前半段", h1, dOf(cls[0]), dOf(cls[mid - 1]))}${half("後半段", h2, dOf(cls[mid]), dOf(cls[cls.length - 1]))}</div>` : ""}`;
     }
@@ -323,7 +333,9 @@
         const s = stats(hit, x);
         return { c, s, d: cur.avg !== undefined && s.avg !== undefined ? cur.avg - s.avg : null };
       });
-      $("#contrib").innerHTML = `<div class="tbl"><table><thead><tr><th>條件</th><th class="n">拿掉後筆數</th><th class="n">拿掉後平均</th><th class="n">這個條件讓平均每筆</th></tr></thead><tbody>
+      const zero = !cur.closed;
+      $("#contrib").innerHTML = (zero ? `<div class="lab-warn">⚠ 目前的條件下一筆交易都沒有，所以算不出每個條件的貢獻。
+        看「拿掉後筆數」：拿掉哪個條件後筆數從 0 變很多，就是那個條件太嚴格（或數字設錯）。</div>` : "") + `<div class="tbl"><table><thead><tr><th>條件</th><th class="n">拿掉後筆數</th><th class="n">拿掉後平均</th><th class="n">這個條件讓平均每筆</th></tr></thead><tbody>
         ${rows.map(r => `<tr><td>${esc(CM[r.c.k].l)}<div class="mini dim">${esc(condText(r.c))}</div></td><td class="n">${r.s.closed.toLocaleString()}</td>
           <td class="n">${r.s.avg === undefined ? "-" : pc(+r.s.avg.toFixed(2))}</td>
           <td class="n">${r.d === null ? "-" : `<b class="${sign(r.d)}">${r.d > 0 ? "+" : ""}${r.d.toFixed(2)} 點</b>`}</td></tr>`).join("")}</tbody></table></div>`;
@@ -394,6 +406,7 @@
       const t = e.target; if (!t.dataset.f) return;
       const c = st.conds[+t.dataset.j];
       c[t.dataset.f] = t.dataset.f === "v" ? +t.value : t.value;
+      const w = document.querySelector(`[data-w="${t.dataset.j}"]`); if (w) w.textContent = limWarn(c);
       schedule();
     });
     $("#conds").addEventListener("change", e => { if (e.target.tagName === "SELECT") { const t = e.target; st.conds[+t.dataset.j].v = +t.value; recalc(); } });

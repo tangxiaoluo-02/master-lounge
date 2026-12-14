@@ -306,3 +306,4 @@ button.x:hover { color: var(--up); }
 .cond .ch .nt + .x { margin-left: 0; }
 .cond.neg { border-color: rgba(255,61,110,.55); background: rgba(255,61,110,.07); }
 .tab.nt.on { background: var(--up); border-color: var(--up); color: #fff; box-shadow: 0 0 12px rgba(255,61,110,.45); }
+.cwarn { color: #ffd25e; font-size: 13px; } .cwarn:empty { display: none; }
