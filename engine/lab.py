@@ -92,6 +92,88 @@ def backtest_bb(bars, ind, pts5, light_of, F, last=False):
     return trades
 
 
+# ───────────────────────────── 🧪 國外名家策略（GitHub 開源專案常見的做法） ─────────────────────────────
+# 規則是小龍參考 GitHub 上開源選股專案（如 myhhub/stock、tw-stock-strategy-framework）與各家公開說法的簡化版。
+
+EXT_TURTLE, EXT_ONEIL, EXT_MA250 = "海龜：60 日新高", "歐尼爾：一年新高帶量", "回踩年線量縮"
+
+
+def _sma(vals, n):
+    out, s = [None] * len(vals), 0.0
+    for k, v in enumerate(vals):
+        s += v - (vals[k - n] if k >= n else 0)
+        if k >= n - 1:
+            out[k] = s / n
+    return out
+
+
+def _run_exit(tr, bars, test):
+    """收盤跌破停損，或 test(j) 成立就出場（收盤價）"""
+    n = len(bars)
+    for j in range(tr["i"] + 1, n):
+        c = bars[j]["c"]
+        if c < tr["stop"]:
+            BT._close(tr, bars, j, "停損")
+            return
+        why = test(j, c)
+        if why:
+            BT._close(tr, bars, j, why)
+            return
+    BT._open(tr, bars)
+
+
+def backtest_ext(bars, ind, light_of, F, mclose, last=False):
+    """三種國外名家的訊號。共同：收盤價進場、量價夠（liquid）；「大師條件全過」＝大盤綠／黃燈。
+    海龜：收盤創 60 日新高（前一天還沒有）→ 停損＝進場價 − 2 倍 ATR；收盤跌破前 20 日最低收盤出場
+    歐尼爾：收盤突破前 250 日最高價、量 ≥ 前 50 日均量 1.5 倍、近一年漲幅贏大盤 → 停損 −8%；收盤跌破 50 日線出場
+    回踩年線量縮：近 50 天內創過 60 日新高後回檔 ≥ 10%、低點回到年線附近（5% 內）沒有收破年線太多、回檔低點的量
+      不到高點那天的一半；今天紅K收盤站上昨高（止跌確認）→ 停損＝回檔低點（最多 10%）；收盤跌破年線 3% 出場"""
+    n = len(bars)
+    c = [b["c"] for b in bars]
+    v = [b["v"] for b in bars]
+    ma50, ma250 = _sma(c, 50), _sma(c, 250)
+    trades, busy = [], {EXT_TURTLE: -1, EXT_ONEIL: -1, EXT_MA250: -1}
+    for i in range(BT.WARMUP, n if last else n - 1):
+        b, pb = bars[i], bars[i - 1]
+        if not BT.liquid(b):
+            continue
+        good = light_of(b["d"]) in ("green", "yellow")
+        base = {"si": i, "i": i, "d": b["d"], "entry": c[i], "s": "ext", "light": light_of(b["d"]), "ma4": BT.ma4_at(ind, i), "ok": good}
+        # 海龜
+        if i > busy[EXT_TURTLE] and c[i] > max(c[i - 60:i]) and c[i - 1] <= max(c[i - 61:i - 1]) and F["natr"][i]:
+            atr = F["natr"][i] * c[i] / 100
+            stop = round(c[i] - 2 * atr, 2)
+            tr = dict(base, sig=EXT_TURTLE, stop=stop, stop0=stop)
+            _run_exit(tr, bars, lambda j, cj: "跌破 20 日低點" if cj < min(c[j - 20:j]) else None)
+            trades.append(tr)
+            busy[EXT_TURTLE] = tr["exit_i"] if tr["exit_i"] is not None else n
+        # 歐尼爾
+        if i > busy[EXT_ONEIL] and c[i] > max(x["h"] for x in bars[i - 250:i]) and v[i] >= 1.5 * sum(v[i - 50:i]) / 50:
+            d0 = bars[i - 250]["d"]
+            mk = mclose.get(b["d"]), mclose.get(d0)
+            if mk[0] and mk[1] and c[i] / c[i - 250] > mk[0] / mk[1]:
+                stop = round(c[i] * 0.92, 2)
+                tr = dict(base, sig=EXT_ONEIL, stop=stop, stop0=stop)
+                _run_exit(tr, bars, lambda j, cj: "跌破 50 日線" if ma50[j] and cj < ma50[j] else None)
+                trades.append(tr)
+                busy[EXT_ONEIL] = tr["exit_i"] if tr["exit_i"] is not None else n
+        # 回踩年線量縮
+        if i > busy[EXT_MA250] and ma250[i] and c[i] > b["o"] and c[i] > pb["h"] and c[i] >= ma250[i]:
+            h = max(range(i - 50, i), key=lambda k: c[k])
+            if c[h] >= max(c[h - 60:h + 1]) and h < i - 3:
+                lo = min(range(h + 1, i), key=lambda k: bars[k]["l"])
+                low = bars[lo]["l"]
+                m = ma250[lo]
+                if (m and low <= m * 1.05 and min(c[h + 1:i]) >= m * 0.97 and low <= c[h] * 0.9
+                        and v[lo] <= v[h] * 0.5 and ma250[i - 20] and ma250[i] >= ma250[i - 20]):
+                    stop = round(max(low, c[i] * 0.9), 2)
+                    tr = dict(base, sig=EXT_MA250, stop=stop, stop0=stop)
+                    _run_exit(tr, bars, lambda j, cj: "跌破年線" if ma250[j] and cj < ma250[j] * 0.97 else None)
+                    trades.append(tr)
+                    busy[EXT_MA250] = tr["exit_i"] if tr["exit_i"] is not None else n
+    return trades
+
+
 # ───────────────────────────── 其他出場方式 ─────────────────────────────
 
 def alt_exits(tr, bars, ind):
@@ -181,6 +263,7 @@ class Lab:
         self.secret = defaultdict(lambda: defaultdict(lambda: [0.0, 0]))   # 日期 → 族群 → [20 日報酬加總, 家數]
         c = {b["d"]: b["c"] for b in tw_bars}
         ds = [b["d"] for b in tw_bars]
+        self.mclose = c
         self.mkt20 = {ds[k]: (c[ds[k]] / c[ds[k - 20]] - 1) * 100 for k in range(20, len(ds))}
 
     def collect(self, s, bars, ind):

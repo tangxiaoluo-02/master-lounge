@@ -137,7 +137,8 @@ def main():
         F = LAB.bb_feats(bars, ind)
         trades = BT.backtest_da(bars, a["_breakouts"], a["_boxes"], light_of, ind, last=True) + BT.backtest_zhu(bars, ind, a["_pts5"], light_of, last=True)
         exp_trades = (BT.backtest_zhu_exp(bars, ind, a["_pts5"], light_of, last=True) + BT.backtest_da_bottom(bars, ind, a["_boxes"], light_of, last=True)
-                      + LAB.backtest_bb(bars, ind, a["_pts5"], light_of, F, last=True))
+                      + LAB.backtest_bb(bars, ind, a["_pts5"], light_of, F, last=True)
+                      + LAB.backtest_ext(bars, ind, light_of, F, lab.mclose, last=True))
         fresh = bars[-1]["d"] == last_date
         lab.collect(s, bars, ind)
         for tr in trades + exp_trades:
