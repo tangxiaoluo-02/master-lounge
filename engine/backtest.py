@@ -411,16 +411,17 @@ def summarize(all_trades):
 
 SIGNALS = [("da", "箱頂突破", False), ("da_x", "箱底反彈", True),
            ("zhu", "盤整的突破", False), ("zhu", "回後買上漲", False), ("zhu", "突破前高續攻", False)] + \
-          [("zhu_x", name, True) for name, _ in EXP_ZHU] + [("bb", "布林壓縮突破", True)]
+          [("zhu_x", name, True) for name, _ in EXP_ZHU] + [("bb", "布林壓縮突破", True)] + \
+          [("ext", x, True) for x in ("海龜：60 日新高", "歐尼爾：一年新高帶量", "回踩年線量縮")]
 
 
 def by_signal(all_trades, keep=60):
     """依訊號種類分組；每種訊號分三種條件：全部／符合條件（戒律全過、賽馬）／符合條件＋均線 4 線多排"""
     out = []
     for k, (s, sig, exp) in enumerate(SIGNALS):
-        master = "da" if s.startswith("da") else "bb" if s == "bb" else "zhu"
+        master = "da" if s.startswith("da") else s if s in ("bb", "ext") else "zhu"
         base = [t for t in all_trades if t["s"] == s and (s == "da" or t.get("sig") == sig)]
-        okname = {"da": "符合賽馬", "bb": "帶量突破"}.get(master, "戒律全過")
+        okname = {"da": "符合賽馬", "bb": "帶量突破", "ext": "大盤綠黃燈"}.get(master, "戒律全過")
         for c, (cond, f) in enumerate([("全部", lambda t: True), (okname, lambda t: t["ok"]),
                                        (okname + "＋4線多排", lambda t: t["ok"] and t.get("ma4"))]):
             ts = [t for t in base if f(t)]
